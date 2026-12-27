@@ -1,0 +1,151 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+h1,
+h2,
+p,
+dl,
+dd {
+  margin: 0;
+}
+button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+svg {
+  display: block;
+}
+
+@font-face {
+  font-family: "Inter Variable";
+  font-weight: 100 900;
+  src: url("./inter-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: "Inter Variable";
+  font-weight: 100 900;
+  src: url("./inter-latin-wght-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #d5c4ff;
+  font-family: "Inter Variable", "Segoe UI", sans-serif;
+  user-select: none;
+}
+
+/* The first page. Its colours are the story's last slide, so the year ends where it began. */
+.cv-start {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  padding: clamp(24px, 5vh, 56px) clamp(24px, 4.4vw, 88px);
+  color: #1c1036;
+}
+.cv-name {
+  margin: 0 0 0 -0.045em;
+  align-self: center;
+  font-size: clamp(52px, min(15.5vw, 34vh), 300px);
+  font-weight: 700;
+  line-height: 0.86;
+  letter-spacing: -0.065em;
+}
+.cv-name small {
+  display: block;
+  margin: 0.32em 0 0 0.1em;
+  font-size: 0.3em;
+  font-weight: 600;
+  letter-spacing: -0.05em;
+  color: #3b1a9e;
+}
+.cv-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px 32px;
+}
+.cv-found {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  margin: 0;
+  min-height: 48px;
+  align-items: flex-end;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.cv-found div {
+  display: flex;
+  flex-direction: column;
+}
+.cv-found dt {
+  color: rgb(28 16 54 / 0.72);
+}
+.cv-found dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.cv-note {
+  margin: 0;
+  max-width: 44ch;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.cv-go {
+  position: relative;
+  overflow: hidden;
+  min-width: 190px;
+  height: 52px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: 10px;
+  background: #3b1a9e;
+  color: #fff;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 600;
+}
+.cv-go:disabled {
+  background: rgb(59 26 158 / 0.24);
+  color: #1c1036;
+}
+.cv-go:focus-visible {
+  outline: 3px solid #1c1036;
+  outline-offset: 3px;
+}
+.cv-go i {
+  position: absolute;
+  inset: 0;
+  background: rgb(59 26 158 / 0.3);
+  transform-origin: left;
+  transition: transform 300ms ease-out;
+}
+.cv-go span {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-go i {
+    transition: none;
+  }
+}
