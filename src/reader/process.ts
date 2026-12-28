@@ -23,7 +23,6 @@ readYear({
   onProgress: (share) => send({ type: "progress", share }),
 }).then(
   (year) => {
-    // Without Electron this file prints what it found, which is how it is checked.
     if (port === undefined) process.stdout.write(`${JSON.stringify(year)}\n`);
     send({ type: "done", year });
   },

@@ -1,6 +1,3 @@
-/* One scene description, two renderers: inline SVG on screen and a 2D canvas for the PNG. */
-
-/** A one-colour logo and the box its ink sits in. */
 export interface Mark {
   readonly x: number;
   readonly y: number;
@@ -94,13 +91,11 @@ export function measure(s: string, size: number, weight: number, track: number):
 }
 
 export interface InkBounds {
-  /* From the text origin to the first ink: the glyph's left side bearing. */
   readonly left: number;
   readonly ascent: number;
   readonly descent: number;
 }
 
-/* Where a string's ink sits against its origin and baseline, so text can be aligned by what is drawn instead of by its em box. */
 export function inkBounds(s: string, size: number, weight: number): InkBounds {
   const estimate = {
     left: size * 0.05,
@@ -225,7 +220,6 @@ export function ensureWrappedFonts(): Promise<void> {
 
 const EXPORT_SCALE = 2;
 
-/* Rasterises a scene at 2x. The scene is built after the fonts load, so its text fits match the screen. */
 export async function exportScenePng(build: () => Scene): Promise<Blob> {
   await ensureWrappedFonts();
   const scene = build();
@@ -246,7 +240,6 @@ export async function exportScenePng(build: () => Scene): Promise<Blob> {
 
 export type CardFrame = "dark" | "light";
 
-/* Design-space insets, so the on-screen frame radius can stay concentric with the tiles. */
 export const CARD_INSET = {
   land: { pad: 16, r: 20, width: 1600, height: 900 },
   port: { pad: 18, r: 30, width: 900, height: 1548 },

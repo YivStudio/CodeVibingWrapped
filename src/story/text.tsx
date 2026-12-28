@@ -1,7 +1,5 @@
 import type { ReactNode } from "react";
 
-/* The story is in English only. These mark its sentences, so a translation could take their place. */
-
 interface Children {
   readonly children?: ReactNode;
 }
@@ -35,7 +33,6 @@ const join = (strings: TemplateStringsArray, ...values: ReadonlyArray<Value>) =>
     return `${text}${typeof value === "object" ? Object.values(value)[0] : value}${piece}`;
   });
 
-/** A sentence with `${{ name: value }}` for each value in it. */
 export const part = join;
 export const useGT = () => join;
 

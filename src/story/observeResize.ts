@@ -23,7 +23,6 @@ function deliver(entries: readonly ResizeObserverEntry[]) {
     if (!target) continue;
     let recipients = target.subscriptions;
     if (target.waiting) {
-      // Re-observing for a new subscriber redelivers an unchanged size to everyone else too.
       const previous = target.last?.contentRect;
       if (
         previous?.width === entry.contentRect.width &&
@@ -55,7 +54,6 @@ function deliver(entries: readonly ResizeObserverEntry[]) {
   });
 }
 
-/** Flushes callbacks together before paint; ordinary React updates would leave a stale frame. */
 export function observeResize(
   elements: Element | readonly Element[],
   callback: ResizeCallback,

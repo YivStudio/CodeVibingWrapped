@@ -35,7 +35,6 @@ await Promise.all([
     target: "chrome140",
     jsx: "automatic",
     minify: true,
-    // React asks for its licence to stay with it.
     legalComments: "linked",
     define: { "process.env.NODE_ENV": '"production"' },
   }),

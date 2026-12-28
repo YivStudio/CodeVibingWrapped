@@ -9,7 +9,6 @@ import { useStableCallback } from "./useStableCallback.ts";
 
 export const easeOut = (t: number) => 1 - (1 - t) ** 4;
 
-/** Moves to the next line in one piece, and only breaks when no line is wide enough for it. */
 export function Key({ children }: { readonly children: ReactNode }) {
   return <span style={{ color: "var(--hg-accent)", display: "inline-block" }}>{children}</span>;
 }
@@ -60,7 +59,6 @@ export function Count({
   return <span ref={spanRef}>{initialText}</span>;
 }
 
-/** A total that counts up inside a sentence. The final number holds the width. */
 export function Total({ value }: { readonly value: number }) {
   const locale = useLocale();
   const shown = Math.round(value);
@@ -83,7 +81,6 @@ export function Total({ value }: { readonly value: number }) {
   );
 }
 
-/** Counts the marks a sweep has passed. `marks` are places on its way, from 0 to 1. */
 export function Passed({
   marks,
   delay,
@@ -91,7 +88,6 @@ export function Passed({
   zeros = false,
 }: {
   readonly marks: ReadonlyArray<number>;
-  /** Fills the empty places with faint zeros, for a count inside a sentence. */
   readonly zeros?: boolean;
   readonly delay: number;
   readonly duration: number;
@@ -121,7 +117,6 @@ export function Passed({
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [sorted, total, delay, duration, locale]);
-  // The final number holds the width, so the words after it stay put.
   return (
     <span
       style={{
@@ -147,7 +142,6 @@ export const headlineSize = ({ w, h, portrait }: Vp) =>
     ? clamp(36, Math.min(w * 0.122, h * 0.066), 84)
     : clamp(40, Math.min(w * 0.063, h * 0.112), 132);
 
-/** One sentence on top and one chart that takes all the room left above the controls. */
 export function Slide({
   vp,
   title,
@@ -158,7 +152,6 @@ export function Slide({
   readonly vp: Vp;
   readonly title: ReactNode;
   readonly line?: ReactNode;
-  /** The chart runs to both edges of the screen. */
   readonly bleed?: boolean;
   readonly children: ReactNode;
 }) {
@@ -255,7 +248,6 @@ export function Label({
 
 export const WITH_LOGO = { display: "inline-flex", alignItems: "baseline", gap: "0.4em" } as const;
 
-/** A name in a headline behind its logo, which stands as tall as the capitals. */
 export function Named({
   family,
   dark = false,
@@ -266,7 +258,6 @@ export function Named({
   readonly family: WrappedFamily;
   readonly dark?: boolean;
   readonly color?: string;
-  /** The name can be wider than the window. It breaks only when it has no line it fits on. */
   readonly long?: boolean;
   readonly children: ReactNode;
 }) {
@@ -279,7 +270,6 @@ export function Named({
               display: "inline-block",
               maxWidth: "100%",
               overflowWrap: "break-word",
-              // Balanced lines would split "GPT-5.3" at its hyphen.
               textWrap: "wrap",
             }
           : { whiteSpace: "nowrap" }),
@@ -300,7 +290,6 @@ export function Named({
   );
 }
 
-/** Labels under a row of columns. Drops every other one when they would touch. */
 export function Axis({
   vp,
   labels,

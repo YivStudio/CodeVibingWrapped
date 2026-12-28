@@ -1,15 +1,12 @@
 import type { WrappedReport } from "../report/report.ts";
 
-/** How much of the room between two rows the thread fills. */
 const THICK = 0.62;
 const MOST_ROWS = 81;
-/** One day's prompts and the next day's, each followed by its color while another day is pointed at. */
 const TONES = [
   ["#2A0B02", "#BE4114"],
   ["#FFF3E2", "#F57D4F"],
 ] as const;
 
-/** A straight run or a bend, both ends in pixels since the start of the thread. */
 type Piece = { readonly from: number; readonly to: number; readonly right: boolean } & (
   | { readonly x: number; readonly y: number; readonly bend?: undefined }
   | { readonly x: number; readonly y: number; readonly bend: number }
@@ -29,11 +26,9 @@ export interface Thread {
   readonly gap: number;
   readonly length: number;
   readonly pieces: ReadonlyArray<Piece>;
-  /** One for every prompt, first to last. */
   readonly blocks: ReadonlyArray<Block>;
 }
 
-/** Folds the thread into as many rows as give its prompts the biggest blocks. */
 export function layThread(
   { prompts, days }: NonNullable<WrappedReport["longestThread"]>,
   w: number,
@@ -48,7 +43,6 @@ export function layThread(
     const block = w - left < row ? 0 : Math.min(length / prompts, thick);
     return { rows, row, thick, left, right, length, block };
   };
-  // The last row of an odd number runs to the right.
   let best = fold(3);
   for (let rows = 5; rows <= MOST_ROWS; rows += 2) {
     const next = fold(rows);
@@ -82,7 +76,6 @@ export function layThread(
     gap,
     length,
     pieces,
-    // Half a gap further out, the first and last block still end where the thread does.
     blocks: blocks.map((day, index) => ({
       day,
       from: index === 0 ? -gap / 2 : index * each,
@@ -91,18 +84,15 @@ export function layThread(
   };
 }
 
-/** Adds one side of the thread between two points of its length, on the way there or back. */
 function trace(
   context: CanvasRenderingContext2D,
   { pieces }: Thread,
   [from, to]: readonly [number, number],
-  /** How far the side is from the middle, to the left of where the thread goes. */
   side: number,
   back: boolean,
 ) {
   for (const piece of back ? pieces.toReversed() : pieces) {
     const ends = [Math.max(from, piece.from) - piece.from, Math.min(to, piece.to) - piece.from];
-    // Graphics cards on Macs also paint a bend thinner than a pixel across from where it belongs.
     if (ends[1]! - ends[0]! < (piece.bend === undefined ? 0.01 : 1)) continue;
     const [start, stop] = back ? [ends[1]!, ends[0]!] : [ends[0]!, ends[1]!];
     const way = piece.right ? 1 : -1;
@@ -124,14 +114,12 @@ function trace(
   }
 }
 
-/** What a block leaves free at one of its ends, on one of its sides. In a bend the inner side is shorter. */
 function inset({ pieces, corner, gap }: Thread, at: number, side: number, room: number) {
   const { bend, right } = pieces.find(({ to }) => at < to) ?? pieces.at(-1)!;
   const stretch = bend === undefined ? 1 : bend / (bend + (right ? side : -side));
   return Math.min((corner + gap / 2) * stretch, room * 0.46);
 }
 
-/** Paints the thread as far as `at` pixels of its length. A pointed day stands out. */
 export function paintThread(
   context: CanvasRenderingContext2D,
   thread: Thread,
@@ -143,7 +131,6 @@ export function paintThread(
   const side = thick / 2 - corner;
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, thread.w, thread.h);
-  // A smaller block with a round line around it is a block with round corners, in a bend too.
   context.lineWidth = corner * 2;
   context.lineJoin = "round";
   for (const [tone, colors] of TONES.entries()) {
@@ -174,7 +161,6 @@ export function paintThread(
   }
 }
 
-/** Where the thread is after `at` pixels of its length. */
 function placeAt({ pieces }: Thread, at: number, side = 0) {
   const piece = pieces.find(({ to }) => at < to) ?? pieces.at(-1)!;
   const way = piece.right ? 1 : -1;
@@ -186,7 +172,6 @@ function placeAt({ pieces }: Thread, at: number, side = 0) {
   return { x: piece.x + Math.cos(angle) * far, y: piece.y + Math.sin(angle) * far };
 }
 
-/** The day whose block is under a point, and the middle of that block. */
 export function blockAt(thread: Thread, x: number, y: number) {
   let nearest: { day: number; x: number; y: number } | null = null;
   let far = thread.thick;

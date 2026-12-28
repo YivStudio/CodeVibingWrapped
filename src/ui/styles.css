@@ -50,7 +50,6 @@ body,
   user-select: none;
 }
 
-/* The first page. Its colours are the story's last slide, so the year ends where it began. */
 .cv-start {
   position: fixed;
   inset: 0;

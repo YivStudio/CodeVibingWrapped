@@ -9,7 +9,6 @@ import type { Mark } from "./scene.ts";
 interface Family {
   readonly name: string;
   readonly logo: Mark | null;
-  /** Its colour on a dark slide and on a light one. */
   readonly dark: string;
   readonly light: string;
 }
@@ -74,14 +73,12 @@ export const familyLogo = (family: WrappedFamily) => FAMILY[family].logo;
 export const familyColor = (family: WrappedFamily, dark: boolean) =>
   FAMILY[family][dark ? "dark" : "light"];
 
-/** The families a chart shows enough of to need a name. */
 export const shownFamilies = (families: Families) =>
   FAMILIES.filter((family) => families.some(({ shares }) => (shares?.[family] ?? 0) >= 0.01));
 
 export const leadingFamily = (shares: Shares) =>
   FAMILIES.reduce((a, b) => ((shares[b] ?? 0) > (shares[a] ?? 0) ? b : a));
 
-/** A family's logo in the colour and size of the text around it. */
 export function Logo({
   family,
   style,
