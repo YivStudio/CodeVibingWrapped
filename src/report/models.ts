@@ -1,7 +1,6 @@
 import catalog from "../../assets/models.json" with { type: "json" };
 import type { WrappedFamily, WrappedModel } from "./types.ts";
 
-/** The UTC hour each model came out. */
 export const LAUNCHED: Readonly<Record<string, string>> = catalog.launched;
 
 const NAMES = new Map(
@@ -12,7 +11,6 @@ const NAMES = new Map(
   ),
 );
 
-/** Tools that run models under ids of their own, which mean nothing to a reader. */
 const TOOL_NAMES: Readonly<Record<string, string>> = {
   cursor: "Grok Build",
   grok: "Grok Build",
@@ -44,7 +42,6 @@ export function familyOf(tool: string, id: string): WrappedFamily {
 
 const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
-/** Names a lab's model from its id alone, such as one from early in the year. */
 function nameFromId(id: string): string | null {
   const claude = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?$/u.exec(id);
   if (claude) {
@@ -52,6 +49,8 @@ function nameFromId(id: string): string | null {
     return `${capitalize(line!)} ${major}${minor === undefined ? "" : `.${minor}`}`;
   }
   const older = /^claude-(\d+)-(\d+)-([a-z]+)$/u.exec(id);
+  const open = /^gpt-oss-(\d+)b$/u.exec(id);
+  if (open) return `GPT-OSS ${open[1]}B`;
   if (older) return `${capitalize(older[3]!)} ${older[1]}.${older[2]}`;
   const lab = /^(gpt|gemini)-(\d+(?:\.\d+)?)((?:-[a-z]+)*)$/u.exec(id);
   if (!lab) return null;
@@ -60,7 +59,6 @@ function nameFromId(id: string): string | null {
   return words.length === 0 ? name : `${name} ${words}`;
 }
 
-/** "Claude Opus 5.5" and "Gemini 3.8 Flash (High)" are "Opus 5.5" and "Gemini 3.8 Flash" here. */
 const shorten = (name: string) =>
   name
     .replace(/^Claude /u, "")
@@ -72,7 +70,6 @@ const shorten = (name: string) =>
 
 const known = new Map<string, WrappedModel | null>();
 
-/** The model behind an id in a tool's history. Null for one that has no public name. */
 export function modelOf(tool: string, id: string | null): WrappedModel | null {
   if (!id) return null;
   const key = `${tool}\n${id}`;
@@ -83,7 +80,7 @@ export function modelOf(tool: string, id: string | null): WrappedModel | null {
     .replace(/\[.*$/u, "")
     .replace(/[-@]\d{8}$/u, "");
   const plain = leaf.replace(
-    /-(?:extra-low|minimal|low|medium|high|xhigh|max|tiered|thinking)$/u,
+    /-(?:extra-low|minimal|low|medium|high|xhigh|(?<!-codex-)max|tiered|thinking)$/u,
     "",
   );
   const listed = NAMES.get(id) ?? NAMES.get(leaf) ?? NAMES.get(plain);

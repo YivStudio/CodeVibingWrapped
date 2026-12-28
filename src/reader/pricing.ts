@@ -3,10 +3,8 @@ import type { Tokens, UsageRecord, UsageSpeed } from "./usage.ts";
 export interface TokenRates {
   readonly inputCostPerToken: number;
   readonly outputCostPerToken: number;
-  /** Null when unpublished. Cached input then costs as much as new input. */
   readonly cacheReadCostPerToken: number | null;
   readonly cacheCreationCostPerToken: number;
-  /** Cache writes with a 1-hour TTL; the 5-minute rate when unpublished. */
   readonly cacheCreation1hCostPerToken: number;
 }
 
@@ -15,15 +13,12 @@ interface SpeedRates extends TokenRates {
   readonly ultrafast: TokenRates | null;
 }
 
-/** A request whose prompt exceeds `thresholdTokens` bills every token at this tier. */
 interface ContextTier {
   readonly thresholdTokens: number;
   readonly rate: SpeedRates;
 }
 
-/** Omits LiteLLM's flex and batches variants, which transcripts do not record. */
 export interface ModelRate extends SpeedRates {
-  /** Sorted by descending threshold. */
   readonly contextTiers: readonly ContextTier[];
 }
 
@@ -35,7 +30,6 @@ function finiteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-// Missing cache write rates fall back to input pricing (1-hour to 5-minute); an unpublished cache read rate stays null.
 function readTokenRates(
   entry: LiteLlmEntry,
   suffix: string,
@@ -111,7 +105,6 @@ function readSpeedRates(entry: LiteLlmEntry, standard: TokenRates, suffix = ""):
 const CONTEXT_TIER_INPUT_KEY =
   /^input_cost_per_token_above_(\d{1,7})k_tokens(?:_priority|_ultrafast)?$/;
 
-// Fields a tier omits fall back to base rates, so a priority-only tier still prices standard requests at base.
 function readContextTiers(entry: LiteLlmEntry, base: TokenRates): ContextTier[] {
   const thresholds = new Set<string>();
   for (const key of Object.keys(entry)) {
@@ -130,7 +123,6 @@ function readContextTiers(entry: LiteLlmEntry, base: TokenRates): ContextTier[] 
     .toSorted((a, b) => b.thresholdTokens - a.thresholdTokens);
 }
 
-// LiteLLM prefixes for the model makers' own APIs; their price beats a cloud's or reseller's for a bare name.
 const FIRST_PARTY_PROVIDERS = new Set([
   "anthropic",
   "deepseek",
@@ -144,7 +136,6 @@ const FIRST_PARTY_PROVIDERS = new Set([
   "zai",
 ]);
 
-/** Drops models missing input or output rates to avoid understating cost. */
 export function parseRateTable(document: unknown): RateTable {
   const table = new Map<string, ModelRate>();
   if (typeof document !== "object" || document === null) return table;
@@ -170,7 +161,6 @@ export function parseRateTable(document: unknown): RateTable {
   const corrections = correctResellerNames(table, aliasTargets, resellerNames);
   for (const [name, rate] of corrections) table.set(name, rate);
 
-  // Aliases come after priced entries so they cannot void or replace a bare name a priced entry already supplies.
   const aliases = new Map<string, ModelRate>();
   for (const key of aliasTargets.keys()) {
     if (table.has(key)) continue;
@@ -194,7 +184,6 @@ function aliasChainEnd(
   key: string,
 ): string | undefined {
   let next = aliasTargets.get(key);
-  // Bounded so a cyclic alias_of chain cannot loop forever.
   for (let hops = 0; next !== undefined && hops <= aliasTargets.size; hops++) {
     if (table.has(next)) return next;
     next = aliasTargets.get(next);
@@ -202,11 +191,6 @@ function aliasChainEnd(
   return undefined;
 }
 
-/**
- * A maker's own alias_of beats the bare name a reseller's price supplied. Names whose corrections
- * depend on each other in a circle keep the reseller's price, as do names the makers disagree on,
- * so the result never depends on entry order or on unrelated entries.
- */
 function correctResellerNames(
   table: RateTable,
   aliasTargets: ReadonlyMap<string, string>,
@@ -254,7 +238,6 @@ function correctResellerNames(
   return corrections;
 }
 
-/** Returns the bare names it took from a reseller's price rather than a model maker's. */
 function addBareNames(table: Map<string, ModelRate>): Set<string> {
   const aliasCandidates = new Map<string, { rate: ModelRate | null; firstParty: boolean }>();
   for (const [key, rate] of table) {
@@ -278,7 +261,6 @@ function addBareNames(table: Map<string, ModelRate>): Set<string> {
   return resellerNames;
 }
 
-// Compares effective cache read prices, so an omitted rate matches an entry that spells out the input rate.
 function mergeTokenRates(a: TokenRates, b: TokenRates): TokenRates | null {
   if (
     a.inputCostPerToken !== b.inputCostPerToken ||
@@ -302,7 +284,6 @@ function mergeTokenRates(a: TokenRates, b: TokenRates): TokenRates | null {
   };
 }
 
-// Resellers often omit speed and context tiers, so a missing tier fills from the other entry instead of conflicting.
 function mergeSpeedRates(a: SpeedRates, b: SpeedRates): SpeedRates | null {
   const base = mergeTokenRates(a, b);
   if (base === null) return null;
@@ -346,7 +327,6 @@ function promptTokens(totals: Tokens): number {
   return totals.uncachedInputTokens + totals.cachedInputTokens + totals.cacheCreationTokens;
 }
 
-// A tier without the requested speed keeps the base tier's rate for that speed.
 function ratesAt(rate: ModelRate, speed: UsageSpeed, totals: Tokens): TokenRates {
   const prompt = promptTokens(totals);
   const tier = rate.contextTiers.find((tier) => prompt > tier.thresholdTokens)?.rate;
@@ -363,18 +343,15 @@ function bareModelName(key: string): string {
   return slash === -1 ? key : key.slice(slash + 1);
 }
 
-// Only Bedrock's base ID gives a bare alias; its regional (us., eu.) and GovCloud IDs carry markups.
 function bedrockBaseModelName(key: string): string {
   return key.startsWith("anthropic.") ? key.slice("anthropic.".length) : key;
 }
 
-// Price Claude's bracketed context variants at the base tier, the only name the rate table knows.
 function stripVariantSuffix(key: string): string {
   const bracket = key.indexOf("[");
   return bracket === -1 ? key : key.slice(0, bracket);
 }
 
-// Synthetic messages are unbilled; bare family names are generation-ambiguous and remain unpriced.
 const UNPRICEABLE_MODELS = new Set([
   "<synthetic>",
   "synthetic",
@@ -384,7 +361,8 @@ const UNPRICEABLE_MODELS = new Set([
   "fable",
 ]);
 
-// Tables never change, so a model needs one lookup.
+const EFFORT = /-(?:extra-low|minimal|low|medium|high|xhigh|max|tiered|thinking)$/u;
+
 const resolvedRates = new WeakMap<RateTable, Map<string, ModelRate | null>>();
 
 export function lookupRate(table: RateTable, model: string): ModelRate | null {
@@ -405,17 +383,15 @@ function resolveRate(table: RateTable, model: string): ModelRate | null {
   const key = stripVariantSuffix(normalizeRateKey(model));
   const bareName = bareModelName(key);
   if (bareName.length === 0 || UNPRICEABLE_MODELS.has(bareName)) return null;
-  return table.get(key) ?? null;
+  return table.get(key) ?? table.get(key.replace(EFFORT, "")) ?? null;
 }
 
-/** What a request cost at API prices, or what its tool reported. Zero when nobody lists a price. */
 export function priceOf(table: RateTable, record: UsageRecord, isWholeTurn = false): number {
   const { model, rateModel, totals, reportedCostUsd: reported } = record;
   const rate =
     (rateModel === undefined ? null : lookupRate(table, rateModel)) ?? lookupRate(table, model);
   if (reported !== null && reported >= 0) return reported;
   if (rate === null) return 0;
-  // A turn adds up many requests, so its size says nothing about the long-context price.
   const rates = isWholeTurn ? rate : ratesAt(rate, record.speed, totals);
   const oneHour = Math.min(record.cacheCreation1hTokens ?? 0, totals.cacheCreationTokens);
   return (

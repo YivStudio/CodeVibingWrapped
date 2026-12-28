@@ -88,8 +88,6 @@ const timestamp = (value: Fields) => {
   return seconds > 0 ? seconds * 1000 + Math.floor(numberAt(value, 2) / 1_000_000) : null;
 };
 
-// For records without a name. Other conversations can still name the model.
-// Cross-checked against ccusage's Antigravity parser and mrexodia/agent-cost-dashboard.
 const MODEL_IDS: Record<number, string> = {
   246: "gemini-2.5-pro",
   312: "gemini-2.5-flash",
@@ -149,9 +147,7 @@ const MODEL_IDS: Record<number, string> = {
   1681: "gemini-pro-orchestrator-argon",
 };
 
-// Effort and routing variants share the base model's price. `-h` is
-// Gemini-only: LiteLLM prices other `-h` ids (e.g. glm-4.7-h) separately.
-const antigravityRateModel = (model: string) => {
+export const antigravityRateModel = (model: string) => {
   const base =
     model.startsWith("gemini-") && /-[bh]$/.test(model)
       ? model.slice(0, -2)
@@ -169,9 +165,11 @@ const antigravityRateModel = (model: string) => {
           ? "gemini-4-argon"
           : model === "gemini-pro-orchestrator"
             ? "gemini-4-carbon"
-            : base === "gemini-3-flash"
-              ? "gemini-3-flash-preview"
-              : base;
+            : model === "gemini-pro-agent"
+              ? "gemini-3.1-pro"
+              : base === "gemini-3-flash"
+                ? "gemini-3-flash-preview"
+                : base;
 };
 
 function withRateModel(record: UsageRecord): UsageRecord {
@@ -229,7 +227,6 @@ function metadata(bytes: Uint8Array, step: boolean): Metadata {
   const data = step ? root : nested(root, 1, GEN_FIELDS);
   const model = step ? nested(data, 24, STEP_MODEL_FIELDS) : data;
   const usage = bytesAt(data, step ? 9 : 4);
-  // Copy the usage bytes: subarrays kept in usages would hold each row's whole blob alive.
   const primaryUsage = usage === undefined ? undefined : fields(usage.slice(), USAGE_FIELDS);
   const usages = primaryUsage === undefined ? [] : [primaryUsage];
   for (const retry of data.get(step ? 28 : 17) ?? []) {
@@ -281,7 +278,6 @@ function usageCandidates(
       for (const [usageIndex, usage] of entry.usages.entries()) {
         const modelId = numberAt(usage, 1) || entry.modelId;
         const generation = source === "step" ? generationModels.get(idx) : undefined;
-        // A retry can use a different model than its enclosing generation or step.
         const matches = (metadata: Metadata) => modelId === 0 || metadata.modelId === modelId;
         const model =
           matches(entry) && entry.model
@@ -336,7 +332,6 @@ export interface ConversationUsage {
   readonly models: ReadonlyMap<number, string | null>;
 }
 
-/** The token counts of one conversation, from the two tables that can hold them. */
 export function readConversationUsage(
   db: DatabaseSync,
   tables: ReadonlySet<unknown>,
@@ -376,7 +371,6 @@ export function readConversationUsage(
   };
 }
 
-/** Counts each request once over all conversations, and names models that only some of them name. */
 export function resolveUsage(
   pending: ReadonlyArray<ConversationUsage>,
 ): ReadonlyArray<ReadonlyArray<UsageRecord>> {
