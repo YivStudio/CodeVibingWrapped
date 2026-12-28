@@ -1,4 +1,4 @@
-import { CARD_FILE, WINDOW_TITLE } from "../brand.ts";
+import { WINDOW_TITLE } from "../brand.ts";
 
 import { T, useGT } from "./text.tsx";
 import { ChevronLeftIcon, CopyIcon, DownloadIcon, RotateCwIcon } from "lucide-react";
@@ -7,7 +7,6 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 import { Button } from "./button.tsx";
 import { CARD_INSET, type CardFrame, fit, measure, type Scene } from "./scene.ts";
 
-/* The least height and width of a control in the grid. Keep the height in sync with styles.ts. */
 const TOUCH = 44;
 export const FRAME_PAIR_WIDTH = 2 * TOUCH + 2;
 const MIN_GRID_WIDTH = 2 * TOUCH + FRAME_PAIR_WIDTH + 2 * 8;
@@ -17,13 +16,11 @@ export const cssVars = (vars: Record<string, string | number>): CSSProperties =>
   vars as unknown as CSSProperties;
 export const d = (ms: number): CSSProperties => cssVars({ "--d": `${ms}ms` });
 
-/** The screen, and the sizes slides take from it. */
 export interface Vp {
   readonly w: number;
   readonly h: number;
   readonly m: number;
   readonly portrait: boolean;
-  /** Where a slide's sentence starts: below the top margin. */
   readonly top: number;
 }
 
@@ -70,7 +67,6 @@ export function finaleLayout(v: Vp) {
 }
 
 export function smoothPath(pts: readonly (readonly [number, number])[]): string {
-  // Between a steep fall and a flat stretch the curve would swing below its lowest point.
   const lowest = Math.max(...pts.map(([, y]) => y));
   const y = (value: number) => Math.min(value, lowest).toFixed(1);
   let out = `M${pts[0]![0]},${pts[0]![1]}`;
@@ -161,7 +157,6 @@ export function prefersReducedMotion(): boolean {
   );
 }
 
-/** The share card with everything to do with it: frame, copy, save, back and replay. */
 export function CardStage({
   vp,
   scene,
@@ -169,17 +164,18 @@ export function CardStage({
   frame,
   setFrame,
   exportPng,
+  savePng,
   onBack,
   onReplay,
   onClose,
 }: {
   readonly vp: Vp;
   readonly scene: Scene;
-  /** A sentence over the card. It is not part of the picture. */
   readonly caption: string;
   readonly frame: CardFrame;
   readonly setFrame: (next: CardFrame) => void;
   readonly exportPng: () => Promise<Blob>;
+  readonly savePng: (png: Blob) => Promise<boolean>;
   readonly onBack: () => void;
   readonly onReplay: () => void;
   readonly onClose: () => void;
@@ -194,6 +190,8 @@ export function CardStage({
 
   const run = async (action: "copy" | "save", work: () => Promise<boolean>) => {
     if (busy) return;
+    window.clearTimeout(noteTimer.current);
+    setNote(null);
     setBusy(true);
     const ok = await work().then(
       (tell) => (tell ? true : null),
@@ -201,24 +199,10 @@ export function CardStage({
     );
     setBusy(false);
     if (ok === null) return;
-    window.clearTimeout(noteTimer.current);
     setNote({ action, ok });
     noteTimer.current = window.setTimeout(() => setNote(null), 1800);
   };
-  const save = () =>
-    run("save", async () => {
-      const png = await exportPng();
-      const url = URL.createObjectURL(png);
-      const link = Object.assign(document.createElement("a"), {
-        href: url,
-        download: CARD_FILE,
-      });
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-      return true;
-    });
+  const save = () => run("save", async () => savePng(await exportPng()));
   const copyImage = () =>
     run("copy", async () => {
       await navigator.clipboard.write([new ClipboardItem({ "image/png": exportPng() })]);
@@ -228,7 +212,6 @@ export function CardStage({
   const gridEdge = portrait ? Math.min(edge, (w - MIN_GRID_WIDTH) / 2) : cx;
   const saveLabel = bar ? gt`Save PNG` : gt`Save`;
   const copyLabel = bar ? gt`Copy Image` : gt`Copy`;
-  // Long words leave no room for icons in a narrow window.
   const widest = Math.max(
     ...[gt`Close`, copyLabel, saveLabel].map((label) => 42 + measure(label, 13, 500, 0)),
   );

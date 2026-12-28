@@ -27,6 +27,7 @@ export interface ShareCardCopy {
   readonly longestThread: string;
   readonly threads: string;
   readonly agents: string;
+  readonly busiestDay: string;
   readonly activeDays: string;
   readonly wrapped: string;
   readonly workdayHours: string;
@@ -35,10 +36,8 @@ export interface ShareCardCopy {
 
 const SANS_TRACK = -0.05;
 const NAME_TRACK = -0.045;
-/** Inter's capitals as a part of the font size. */
 const CAP_HEIGHT = 0.727;
 
-/** The image people post. It names public models only: no projects, computers or money. */
 export function buildShareCard(
   report: WrappedReport,
   layout: CardLayout,
@@ -84,7 +83,6 @@ export function buildShareCard(
     fill: frame === "light" ? "#F4F2EC" : "#07080B",
   });
 
-  /* The name along the top. */
   const band = port ? 92 : 72;
   const capH = port ? 45 : 36;
   const nameInk = frame === "light" ? "#0B0D12" : "#F4EFE6";
@@ -99,7 +97,6 @@ export function buildShareCard(
     }),
   );
 
-  /* Main model and the year in Claude and Codex. */
   const hero: Rect = port
     ? { x: edge, y: edge + band, w: W - edge * 2, h: 600 }
     : { x: edge, y: edge + band, w: 790, h: H - edge * 2 - band };
@@ -108,14 +105,12 @@ export function buildShareCard(
   const top = report.mainModel?.ranking[0];
   const title = top?.model.name ?? format.count(report.prompts, copy.locale);
   const logo = top ? familyLogo(top.model.family) : null;
-  // The logo is as tall as a capital, with a gap after it.
   const beside = (size: number) => (logo ? size * 0.92 : 0);
   const alone = fit(title, port ? 150 : 148, 700, SANS_TRACK, heroW);
   const together = measure(title, alone, 700, SANS_TRACK) + beside(alone);
   const titleSize = Math.min(alone, Math.floor((alone * heroW) / together));
   const titleBounds = inkBounds(title, titleSize, 700);
   const titleBase = hero.y + pad + 34 + 26 + titleBounds.ascent;
-  // A name without a "p" or "y" keeps some of the room one would take.
   const below = Math.max(titleBounds.descent, titleSize * 0.13);
   write(
     hero.x + pad,
@@ -196,7 +191,6 @@ export function buildShareCard(
       }
     });
   } else {
-    /* Too short a history for a mix still has active days to show. */
     const most = Math.max(1, ...report.daily.map((day) => day.prompts));
     const step = (heroW + 6) / Math.max(14, report.daily.length);
     report.daily.forEach(({ prompts }, index) => {
@@ -213,7 +207,6 @@ export function buildShareCard(
     });
   }
 
-  /* The smaller tiles. A short history has no busiest hour yet, and the other rows share its room. */
   const right: Rect = port
     ? { x: edge, y: hero.y + hero.h + gap, w: hero.w, h: H - edge - hero.y - hero.h - gap }
     : { x: hero.x + hero.w + gap, y: hero.y, w: W - edge * 2 - hero.w - gap, h: hero.h };
@@ -240,8 +233,11 @@ export function buildShareCard(
   stat(
     agents,
     "#153CC6",
-    format.count(Math.max(1, report.peakAgents), copy.locale),
-    copy.agents,
+    format.count(
+      report.peakAgents || Math.max(0, ...report.daily.map(({ prompts }) => prompts)),
+      copy.locale,
+    ),
+    report.peakAgents ? copy.agents : copy.busiestDay,
     "#FFFFFF",
     "rgba(255,255,255,.86)",
   );
@@ -290,7 +286,6 @@ export function buildShareCard(
     : report.settledThreads > 0
       ? { value: report.settledThreads, label: copy.threads }
       : null;
-  // Without a main model the large tile already counts the prompts.
   const counted = !top && secondStat !== null;
   if (!counted) {
     stat(
@@ -318,7 +313,6 @@ export function buildShareCard(
     );
   }
 
-  /* A square for every day since the first prompt, darker on busier ones. */
   const days: Rect = { x: right.x, y: row(rows - 1), w: right.w, h: rowH };
   tile(days, "#FFF3E2");
   const total = format.count(report.daily.length, copy.locale);
@@ -338,7 +332,6 @@ export function buildShareCard(
   const first = report.daily[0];
   if (first) {
     const dayOf = (day: string) => Math.round(Date.parse(day) / 86_400_000);
-    // Day 0 was a Thursday, so this is the Monday of the first week.
     const monday = dayOf(first.day) - ((dayOf(first.day) + 3) % 7);
     const weeks = Math.floor((dayOf(report.daily.at(-1)!.day) - monday) / 7) + 1;
     const columns = Math.max(18, weeks);

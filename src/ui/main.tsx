@@ -28,6 +28,8 @@ function readYear(show: (state: State) => void) {
   });
 }
 
+const savePng = async (png: Blob) => window.wrapped.saveCard(await png.arrayBuffer());
+
 const count = (value: number) => value.toLocaleString("en");
 
 function App() {
@@ -55,12 +57,19 @@ function App() {
         report={year.report}
         threadTitles={year.titles}
         appearance="dark"
+        savePng={savePng}
         onClose={() => setPlaying(false)}
       />
     );
   }
 
   const failed = year?.sources.reduce((total, source) => total + source.failed, 0) ?? 0;
+  const failedNote =
+    failed > 0 ? (
+      <p className="cv-note">
+        {count(failed)} {failed === 1 ? "file" : "files"} could not be read.
+      </p>
+    ) : null;
   return (
     <main className="cv-start">
       <h1 className="cv-name">
@@ -68,39 +77,44 @@ function App() {
         <small>{YEAR_NAME}</small>
       </h1>
       <div className="cv-foot">
-        {state.step === "failed" ? (
-          <p className="cv-note" role="alert">
-            Your sessions could not be read. {state.message}
-          </p>
-        ) : year === null ? (
-          <p className="cv-note">
-            Reading your Claude Code, Codex and Antigravity sessions. Nothing leaves this computer.
-          </p>
-        ) : canPlay ? (
-          <div>
-            <dl className="cv-found">
-              {year.sources.map(({ name, sessions }) => (
-                <div key={name}>
-                  <dt>{name}</dt>
-                  <dd>
-                    {count(sessions)} {sessions === 1 ? "session" : "sessions"}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            {failed > 0 ? (
+        <div role="status">
+          {state.step === "failed" ? (
+            <p className="cv-note" role="alert">
+              Your sessions could not be read. {state.message}
+            </p>
+          ) : year === null ? (
+            <p className="cv-note">
+              Reading your Claude Code, Codex, Antigravity and T3 Code sessions. Nothing leaves this
+              computer.
+            </p>
+          ) : canPlay ? (
+            <div>
+              <dl className="cv-found">
+                {year.sources.map(({ name, sessions, failed: missing }) => (
+                  <div key={name}>
+                    <dt>{name}</dt>
+                    <dd>
+                      {sessions === 0 && missing > 0
+                        ? "not readable"
+                        : `${count(sessions)} ${sessions === 1 ? "session" : "sessions"}`}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {failedNote}
+            </div>
+          ) : (
+            <>
               <p className="cv-note">
-                {count(failed)} {failed === 1 ? "file" : "files"} could not be read.
+                Found {count(year.report.prompts)}{" "}
+                {year.report.prompts === 1 ? "prompt" : "prompts"} from 2026. The story needs at
+                least {WRAPPED_MIN_PROMPTS}. It looks for Claude Code, Codex, Antigravity and T3
+                Code sessions on this computer.
               </p>
-            ) : null}
-          </div>
-        ) : (
-          <p className="cv-note">
-            Found {count(year.report.prompts)} prompts from 2026. The story needs at least{" "}
-            {WRAPPED_MIN_PROMPTS}. It looks for Claude Code, Codex, Antigravity and T3 Code sessions
-            on this computer.
-          </p>
-        )}
+              {failedNote}
+            </>
+          )}
+        </div>
         {state.step === "reading" ? (
           <button type="button" className="cv-go" disabled>
             <i style={{ transform: `scaleX(${state.share})` }} />

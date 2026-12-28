@@ -8,6 +8,7 @@ const bridge = {
     ipcRenderer.on("reader", (_event, message: ReaderMessage) => onMessage(message));
     ipcRenderer.send("read-year");
   },
+  saveCard: (png: ArrayBuffer): Promise<boolean> => ipcRenderer.invoke("save-card", png),
   quit: () => ipcRenderer.send("quit"),
 };
 

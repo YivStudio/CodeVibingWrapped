@@ -31,21 +31,16 @@ function Swatch({ color }: { readonly color: string }) {
   );
 }
 
-/* ───────────────────────── Streak ───────────────────────── */
-
-/** The year as a calendar with the longest streak marked. */
 export function StreakSlide({ report, vp }: SlideProps) {
   const { from, to, days } = report.streak!;
   const active = new Map(report.daily.map(({ day, prompts }) => [Date.parse(day), prompts]));
   const most = Math.max(...active.values());
   const [first, last] = [Date.parse(from), Date.parse(to)];
-  // From the month it began: a year that starts in October has nothing to show before.
   const start = new Date(report.since!);
   const opening = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1);
   const closing = Date.UTC(start.getUTCFullYear(), 11, 31);
   const monday = opening - ((new Date(opening).getUTCDay() + 6) % 7) * DAY_MS;
   const weeks = Math.floor((closing - monday) / DAY_MS / 7) + 1;
-  // A long year reads across on a wide window and down on a tall one.
   const across = !vp.portrait || weeks <= 18;
   const columns = across ? weeks : 7;
   const rows = across ? 7 : weeks;
@@ -140,12 +135,8 @@ export function StreakSlide({ report, vp }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Tokens ───────────────────────── */
-
-/** "War and Peace" in English, at about 1.3 tokens a word. */
 const WAR_AND_PEACE = 760_000;
 
-/** All tokens as one field of squares, so the shares keep their true size. */
 export function TokensSlide({ report, vp }: SlideProps) {
   const { cached, fresh, written } = report.tokens!;
   const read = cached + fresh;
@@ -213,8 +204,6 @@ export function TokensSlide({ report, vp }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Tools ───────────────────────── */
-
 const TOOL_NAMES: Readonly<Record<ToolKind, string>> = {
   shell: "Ran a command",
   read: "Read a file",
@@ -247,7 +236,7 @@ export function ToolsSlide({ report, vp }: SlideProps) {
         favourite === undefined ? undefined : (
           <>
             Their favourite program was <b>{favourite.name}</b>, with {number(favourite.count)}{" "}
-            runs.
+            {favourite.count === 1 ? "run" : "runs"}.
             {second && third ? ` Then ${second.name} and ${third.name}.` : null}
           </>
         )
@@ -273,7 +262,6 @@ export function ToolsSlide({ report, vp }: SlideProps) {
               <span
                 className="wr-run"
                 style={{
-                  // The count needs room beside even the longest bar.
                   width: `calc((100% - ${size * 4.4}px) * ${count / most})`,
                   minWidth: 4,
                   height: `min(100%, ${clamp(18, vp.h * 0.06, 58)}px)`,
@@ -302,26 +290,21 @@ export function ToolsSlide({ report, vp }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Code ───────────────────────── */
-
 const CODE_COLORS = ["#7CF3C2", "#7DD3FC", "#F5C2FF", "#FFD9A0", "#FF9E7A", "#C4B5FD", "#8A93A6"];
-/** Round numbers a drawn line can stand for. */
 const STEPS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1_000, 2_000, 2_500, 5_000, 10_000];
 
-/** The indent and length of a drawn line of code, the same every time. */
 function codeLine(seed: number) {
   const random = (salt: number) => {
     const wave = Math.sin(seed * 12.9898 + salt * 78.233) * 43_758.5453;
     return wave - Math.floor(wave);
   };
-  // Blocks open, go two steps in, and close again.
   const indent = [0, 1, 2, 2, 1, 2, 1, 0][seed % 8]! * 0.09;
   return { indent, length: (0.28 + random(1) * 0.66) * (1 - indent) };
 }
 
-/** Each language is a file seen from far away, as long as what agents wrote in it. */
 export function CodeSlide({ report, vp }: SlideProps) {
   const { added, removed, languages } = report.code!;
+  const language = languages.find(({ name }) => name !== "Other");
   const room = vp.portrait ? 4 : 6;
   const shown = languages.slice(0, languages.length > room + 1 ? room : room + 1);
   const rest = languages.slice(shown.length).reduce((total, { count }) => total + count, 0);
@@ -343,8 +326,13 @@ export function CodeSlide({ report, vp }: SlideProps) {
       }
       line={
         <>
-          Most of it was <b>{languages.find(({ name }) => name !== "Other")?.name ?? "code"}</b>.
-          They took {number(removed)} lines out again.
+          {language ? (
+            <>
+              {language === languages[0] ? "Most of it was" : "The language they used most was"}{" "}
+              <b>{language.name}</b>.{" "}
+            </>
+          ) : null}
+          They took {number(removed)} {removed === 1 ? "line" : "lines"} out again.
         </>
       }
     >
@@ -391,8 +379,6 @@ export function CodeSlide({ report, vp }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Shipped ───────────────────────── */
-
 export function ShippedSlide({ report, vp }: SlideProps) {
   const { commits, pushes, pullRequests, daily } = report.shipped!;
   const first = Date.parse(daily[0]!.day);
@@ -401,7 +387,6 @@ export function ShippedSlide({ report, vp }: SlideProps) {
   const height = vp.h * (vp.portrait ? 0.46 : 0.44);
   const most = Math.max(...daily.map((day) => day.commits + day.pullRequests));
   const step = Math.min(width / span, 56);
-  // As many dots side by side as make them largest while the busiest day still fits.
   const { across, pitch } = [1, 2, 3, 4, 5, 6]
     .map((dotsAcross) => ({
       across: dotsAcross,
@@ -489,8 +474,6 @@ export function ShippedSlide({ report, vp }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Projects ───────────────────────── */
-
 interface Tile {
   readonly name: string;
   readonly count: number;
@@ -500,7 +483,6 @@ interface Tile {
   readonly h: number;
 }
 
-/** Fills a rectangle with tiles as large as their counts, each row as close to square as it gets. */
 function layTiles(
   items: ReadonlyArray<{ readonly name: string; readonly count: number }>,
   width: number,
@@ -642,9 +624,6 @@ export function ProjectsSlide({ report, vp }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Phrases ───────────────────────── */
-
-/** The prompts a person sends over and over, as they would look in a chat. */
 export function PhrasesSlide({ report, vp }: SlideProps) {
   const { list, agreed, stopped } = report.phrases!;
   const top = list[0]!;

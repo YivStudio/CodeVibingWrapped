@@ -260,7 +260,6 @@ export const ENDING: SlideLook = {
   dark: false,
 };
 
-/** Which slides a year has enough history for, in order. */
 export function slidesOf(report: WrappedReport): ReadonlyArray<SlideId> {
   const story = report.families ? familyStory(report.families) : null;
   const showAgents = report.peakAgents >= 2 && report.peak && !report.away && !report.workday;
@@ -293,15 +292,11 @@ export interface SlideProps {
   readonly report: WrappedReport;
   readonly vp: Vp;
   readonly look: SlideLook;
-  /** Names a thread to the person pointing at it. Undefined for one without a title. */
   readonly threadTitle: (threadId: string) => string | undefined;
 }
 
-/** Slows down like a wheel that stops. */
 const barLabel = (start: string, report: WrappedReport, locale: string) =>
   report.unit === "month" ? format.shortMonth(start, locale) : format.shortDay(start, locale);
-
-/* ───────────────────────── Start ───────────────────────── */
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -310,10 +305,8 @@ export function StartSlide({ report, vp }: SlideProps) {
   const locale = useLocale();
   const since = report.since!;
   const last = Date.parse(report.daily.at(-1)!.day);
-  // A line for each day of a week at least, so one or two days are not giant blocks.
   const from = Math.min(Date.parse(since), last - 6 * DAY_MS);
   const days = Math.round((last - from) / DAY_MS) + 1;
-  // One line per day gets thinner than a pixel in a narrow window, so days share a line there.
   const lines = Math.min(days, Math.floor(vp.w / (vp.portrait ? 4 : 5)));
   const heights = Array.from({ length: lines }, () => 0);
   const lineOf = (day: string) =>
@@ -386,9 +379,6 @@ export function StartSlide({ report, vp }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Families ───────────────────────── */
-
-/** Who led each period, and how often that changed. Null when an unnamed lab led. */
 function familyStory(families: NonNullable<WrappedReport["families"]>) {
   const led = families.flatMap(({ start, shares }) =>
     shares ? [{ start, family: leadingFamily(shares) }] : [],
@@ -536,8 +526,6 @@ export function FamiliesSlide({ report, vp }: SlideProps) {
     </Slide>
   );
 }
-
-/* ───────────────────────── Main model ───────────────────────── */
 
 const SWEEP_DELAY = 350;
 const SWEEP = 2300;
@@ -690,8 +678,6 @@ export function MainModelSlide({ report, vp }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Spend (API value) ───────────────────────── */
-
 const BILL_ART = {
   paperLight: "#DCF2E4",
   paperMid: "#C3E5D0",
@@ -721,7 +707,6 @@ const BILL_ART = {
 
 const BILL_JITTER = [0, 0.7, -0.5, 0.4, -0.8, 0.6, -0.3, 0.5, -0.6, 0.3] as const;
 
-/** A stack of bank notes as high as its share, held by a strap when it is tall. */
 function CashStack({
   id,
   layers,
@@ -1042,15 +1027,21 @@ export function SpendSlide({ report, vp }: SlideProps) {
         </T>
       }
       line={
-        spend.contrast && spend.peakDay ? (
+        spend.contrast ? (
           <T>
             You prompted <Var>{familyName(spend.contrast.promptFamily)}</Var> most, but{" "}
             <Var>{familyName(spend.contrast.spendFamily)}</Var> was{" "}
-            <Var>{format.percent(spend.contrast.spendShare, locale)}</Var> of the spend. Peak day:{" "}
-            <b>
-              <Var>{format.dollars(spend.peakDay.usd, locale)}</Var>
-            </b>{" "}
-            on <Var>{format.longDay(spend.peakDay.day, locale)}</Var>.
+            <Var>{format.percent(spend.contrast.spendShare, locale)}</Var> of the spend.
+            {spend.peakDay ? (
+              <>
+                {" "}
+                Peak day:{" "}
+                <b>
+                  <Var>{format.dollars(spend.peakDay.usd, locale)}</Var>
+                </b>{" "}
+                on <Var>{format.longDay(spend.peakDay.day, locale)}</Var>.
+              </>
+            ) : null}
           </T>
         ) : spend.peakDay ? (
           <T>
@@ -1267,8 +1258,6 @@ export function SpendSlide({ report, vp }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Launches ───────────────────────── */
-
 const LAUNCH_TICKS = [
   [1, "hour"],
   [24, "day"],
@@ -1276,7 +1265,6 @@ const LAUNCH_TICKS = [
   [24 * 30, "month"],
 ] as const;
 
-/** Every new model leaves the launch line at once and stops where the person first tried it. */
 export function LaunchesSlide({ report, vp }: SlideProps) {
   const gt = useGT();
   const locale = useLocale();
@@ -1287,7 +1275,6 @@ export function LaunchesSlide({ report, vp }: SlideProps) {
     .map((launch) => ({ ...launch, hours: (launch.triedAt - launch.launchedAt) / HOUR_MS }));
   const quickest = rows[0]!;
   const most = Math.max(36, rows.at(-1)!.hours);
-  // The first hours and the later weeks both need room, so the axis is logarithmic.
   const place = (hours: number) => Math.log1p(hours) / Math.log1p(most);
   const waited = (hours: number) =>
     hours <= 1
@@ -1481,7 +1468,6 @@ export function HandoffsSlide({ report, vp }: SlideProps) {
   const pairs = report.handoffs!;
   const [most] = pairs;
   const [pointed, setPointed] = useState<string | null>(null);
-  // The line leaves while a band is pointed at. Its number counts up only the first time.
   const [counted, setCounted] = useState(false);
   const point = (next: string | null) => {
     setPointed(next);
@@ -1502,13 +1488,11 @@ export function HandoffsSlide({ report, vp }: SlideProps) {
       const { name, family } = pair[side];
       byName.set(name, { name, family, tasks: (byName.get(name)?.tasks ?? 0) + pair.tasks });
     }
-    // The busiest pair goes on top of both sides, so its band runs straight across.
     const first = most![side].name;
     return [...byName.values()].sort(
       (a, b) => Number(b.name === first) - Number(a.name === first) || b.tasks - a.tasks,
     );
   };
-  // Both sides are drawn 1000 tall. A small model still needs room for its name.
   const place = (list: ReadonlyArray<FlowNode>) => {
     const total = list.reduce((sum, node) => sum + node.tasks, 0);
     const gap = 26;
@@ -1544,7 +1528,10 @@ export function HandoffsSlide({ report, vp }: SlideProps) {
   });
   const shown = ribbons.find(({ key }) => key === pointed);
   const topLit = shown === undefined || shown.main;
-  const spoken = (name: string) => (vp.portrait ? format.nickname(name) : name);
+  const spoken = ({ from, to }: (typeof pairs)[number]) => {
+    const short = [format.nickname(from.name), format.nickname(to.name)] as const;
+    return vp.portrait && short[0] !== short[1] ? short : ([from.name, to.name] as const);
+  };
   const names = (side: typeof left, align: "left" | "right") =>
     [...side.values()].map((node, index) => (
       <div
@@ -1606,7 +1593,7 @@ export function HandoffsSlide({ report, vp }: SlideProps) {
       line={
         shown ? (
           <T>
-            <Var>{spoken(shown.pair.from.name)}</Var> gave <Var>{spoken(shown.pair.to.name)}</Var>{" "}
+            <Var>{spoken(shown.pair)[0]}</Var> gave <Var>{spoken(shown.pair)[1]}</Var>{" "}
             <b>
               <Num>{shown.pair.tasks}</Num>
             </b>{" "}
@@ -1623,7 +1610,10 @@ export function HandoffsSlide({ report, vp }: SlideProps) {
                 {counted ? format.count(most!.tasks, locale) : <Total value={most!.tasks} />}
               </Var>
             </b>{" "}
-            tasks.
+            <Plural n={most!.tasks} one="task">
+              tasks
+            </Plural>
+            .
           </T>
         )
       }
@@ -1674,8 +1664,6 @@ export function HandoffsSlide({ report, vp }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Hours ───────────────────────── */
-
 const SUNSET = [
   ["0%", "#4C1D95"],
   ["25%", "#6D28D9"],
@@ -1698,7 +1686,6 @@ export function HoursSlide({ report, vp }: SlideProps) {
     [24, prompts[0]!] as const,
   ].map(([at, value]) => [x(at), 1000 - Math.max(6, (value / most) * 830)] as const);
   const curve = smoothPath(points);
-  // A stretch over midnight is drawn at both ends.
   const bands = quiet
     ? quiet.from + quiet.length > 24
       ? [
@@ -1844,9 +1831,6 @@ export function HoursSlide({ report, vp }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Trends ───────────────────────── */
-
-/** A day's prompts as a stack of blocks, one stack per period. They drop in one by one. */
 function PromptStacks({
   trend,
   report,
@@ -1860,7 +1844,6 @@ function PromptStacks({
 }) {
   const locale = useLocale();
   const most = Math.max(1, Math.round(trend.bars[trend.peak]!.value!));
-  // Thinner blocks than this read as a solid bar, so a block stands for more prompts.
   const room = Math.max(8, Math.floor((vp.h * 0.42) / (vp.portrait ? 8 : 8.4)));
   const each = [1, 2, 5, 10, 20, 50, 100].find((size) => most / size <= room) ?? 200;
   const rows = Math.max(1, Math.ceil(most / each));
@@ -1968,7 +1951,10 @@ export function PromptsPerDaySlide({ report, vp }: SlideProps) {
           <T>
             At your peak you sent{" "}
             <Key>
-              <Num>{value(peak)}</Num> prompts
+              <Num>{value(peak)}</Num>{" "}
+              <Plural n={value(peak)} one="prompt">
+                prompts
+              </Plural>
             </Key>{" "}
             a day.
           </T>
@@ -1986,7 +1972,10 @@ export function PromptsPerDaySlide({ report, vp }: SlideProps) {
                 />
               </Var>
             </Key>{" "}
-            prompts a day.
+            <Plural n={value(latest)} one="prompt">
+              prompts
+            </Plural>{" "}
+            a day.
           </T>
         )
       }
@@ -2020,14 +2009,10 @@ export function PromptsPerDaySlide({ report, vp }: SlideProps) {
 const periodName = (start: string, report: WrappedReport, locale: string) =>
   report.unit === "month" ? format.longMonth(start, locale) : format.longDay(start, locale);
 
-/* ───────────────────────── Agents at once ───────────────────────── */
-
-/** The minutes up to the peak play out: agents start one by one until all of them run. */
 export function AgentsSlide({ report, vp }: SlideProps) {
   const locale = useLocale();
   const { at, spans } = report.peak!;
   const [pointed, setPointed] = useState<number | null>(null);
-  // The window holds most runs whole; a long one runs off its edge.
   const reach = (read: (span: (typeof spans)[number]) => number) => {
     const sorted = spans.map(read).sort((a, b) => a - b);
     return clamp(HOUR_MS / 12, sorted[Math.floor(sorted.length * 0.85)]! * 1.08, 3 * HOUR_MS);
@@ -2186,13 +2171,10 @@ export function AgentsSlide({ report, vp }: SlideProps) {
 
 const RISE = 2200;
 
-/* ───────────────────────── While you were away ───────────────────────── */
-
 const AWAY_TIME = 2600;
 
 type Run = NonNullable<WrappedReport["away"]>["spans"][number];
 
-/** Every run in a lane that is free when it starts: its thread's last one, or else the first. */
 function lanesOf(spans: ReadonlyArray<Run>): ReadonlyArray<ReadonlyArray<Run>> {
   const lanes: Run[][] = [];
   for (const span of spans) {
@@ -2206,7 +2188,6 @@ function lanesOf(spans: ReadonlyArray<Run>): ReadonlyArray<ReadonlyArray<Run>> {
 
 const THREAD_COLORS = ["#06281D", "#0B6B4B", "#12A572", "#57D3A0"] as const;
 
-/** The break in which agents worked the most. A pointer reads any moment of it. */
 export function AwaySlide({ report, vp, threadTitle }: SlideProps) {
   const locale = useLocale();
   const [pointed, setPointed] = useState<number | null>(null);
@@ -2223,7 +2204,6 @@ export function AwaySlide({ report, vp, threadTitle }: SlideProps) {
     const box = event.currentTarget.getBoundingClientRect();
     const share = clamp(0, (event.clientX - box.left) / box.width, 0.9999);
     setThread(event.target instanceof HTMLElement ? event.target.dataset.thread : undefined);
-    // Steps of a two-hundredth keep a moving pointer from drawing the same picture again.
     setPointed(startedAt + (Math.floor(share * 200) / 200) * length);
   };
   const title = pointed === null || thread === undefined ? undefined : threadTitle(thread);
@@ -2320,7 +2300,6 @@ export function AwaySlide({ report, vp, threadTitle }: SlideProps) {
         onPointerLeave={() => setPointed(null)}
         onClick={read}
       >
-        {/* One reveal for all of them: a busy break has thousands of runs, too many to animate each. */}
         <div
           className="wr-reveal"
           style={{
@@ -2387,12 +2366,9 @@ export function AwaySlide({ report, vp, threadTitle }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Longest thread ───────────────────────── */
-
 const THREAD_START = 300;
 const THREAD_TIME = 2300;
 
-/** The thread itself, a block for every prompt, folded until it fits. A new day changes color. */
 export function LongestThreadSlide({ report, vp, threadTitle }: SlideProps) {
   const gt = useGT();
   const locale = useLocale();
@@ -2439,7 +2415,6 @@ export function LongestThreadSlide({ report, vp, threadTitle }: SlideProps) {
   };
   const title = pointed ? threadTitle(threadId) : undefined;
   const sent = pointed ? days[pointed.day]! : null;
-  // The first rows have the sentence right above them.
   const above = pointed !== null && thread !== null && pointed.y - thread.thick / 2 > 110;
   const date = sent ? format.shortDay(sent.day, locale) : "";
   return (
@@ -2456,10 +2431,12 @@ export function LongestThreadSlide({ report, vp, threadTitle }: SlideProps) {
                   ms={THREAD_START}
                   dur={THREAD_TIME}
                   ease={easeInOut}
-                  fmt={(value) => format.count(Math.max(1, Math.round(value)), locale)}
+                  fmt={(value) => {
+                    const count = Math.max(1, Math.round(value));
+                    return `${format.count(count, locale)} ${count === 1 ? "prompt" : "prompts"}`;
+                  }}
                 />
-              </Var>{" "}
-              prompts
+              </Var>
             </Key>
             .
           </span>
@@ -2488,7 +2465,6 @@ export function LongestThreadSlide({ report, vp, threadTitle }: SlideProps) {
               left: 0,
               top: 0,
               maxWidth: 360,
-              // Close to the edge of the screen, the label moves in as far as it is wide.
               transform: `translate(${pointed.x}px, ${pointed.y + (above ? -1 : 1) * (thread.thick / 2 + 10)}px) translate(-${clamp(0, 50 + (50 * (Math.max(0, pointed.x + 180 - thread.w) - Math.max(0, 180 - pointed.x))) / 180, 100)}%, ${above ? -100 : 0}%)`,
             }}
           >
@@ -2536,14 +2512,10 @@ export function LongestThreadSlide({ report, vp, threadTitle }: SlideProps) {
   );
 }
 
-/* ───────────────────────── Title ───────────────────────── */
-
 const LAPS_START = 420;
 const LAPS_TIME = 2700;
-/** Starts and stops gently, so the first lap can be seen. */
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2);
 
-/** A clock that keeps going round: one lap is all the hours a day has. */
 export function WorkdaySlide({ report, vp, threadTitle }: SlideProps) {
   const locale = useLocale();
   const { w, h, m, portrait } = vp;
@@ -2588,7 +2560,6 @@ export function WorkdaySlide({ report, vp, threadTitle }: SlideProps) {
     const text = textRef.current!;
     const title = text.querySelector("h2")!;
     const words = title.firstElementChild!;
-    // The number still counts up, but its room is that of the last one.
     const number = title.querySelector("[data-hours]")!.firstElementChild!;
     const counted = number.textContent;
     number.textContent = format.count(Math.round(agentHours), locale);
@@ -2609,7 +2580,6 @@ export function WorkdaySlide({ report, vp, threadTitle }: SlideProps) {
   }, [vp, portrait, h, top, bottom, agentHours, locale]);
 
   const read = (event: { clientX: number; clientY: number; currentTarget: Element }) => {
-    // Nothing can be read while the clock still runs.
     if (performance.now() - (startRef.current ?? Infinity) < LAPS_START + LAPS_TIME) return;
     const box = event.currentTarget.getBoundingClientRect();
     setPointed(partAt(layLaps(workday), radius, event.clientX - box.left, event.clientY - box.top));
@@ -2720,7 +2690,6 @@ export function WorkdaySlide({ report, vp, threadTitle }: SlideProps) {
               left: 0,
               top: 0,
               maxWidth: 360,
-              // Close to the edge of the screen, the label moves in as far as it is wide.
               transform: `translate(${center.x}px, ${center.y - 10}px) translate(-${clamp(50, (100 * (center.x + 200 - (w - left))) / 360 + 50, 100)}%, -100%)`,
             }}
           >
@@ -2762,7 +2731,6 @@ export function WorkdaySlide({ report, vp, threadTitle }: SlideProps) {
   );
 }
 
-/** Why the person earned the title, as one complete sentence. */
 function useQualification(report: WrappedReport): string {
   const gt = useGT();
   const locale = useLocale();
@@ -2794,7 +2762,6 @@ function useQualification(report: WrappedReport): string {
 
 const tagSize = (vp: Vp) => (vp.portrait ? 24 : clamp(24, vp.w * 0.026, 46));
 
-/** The person's title over their year as a city. The day that earned it goes up last. */
 export function TitleSlide({ report, vp }: SlideProps) {
   const gt = useGT();
   const locale = useLocale();
@@ -2813,7 +2780,6 @@ export function TitleSlide({ report, vp }: SlideProps) {
     timeZone: "UTC",
   });
 
-  // The pointer paints and writes by itself. A render for every building it passes would lag.
   const show = useStableCallback((elapsed: number) => {
     const [city, tag] = [cityRef.current, tagRef.current];
     const context = canvasRef.current?.getContext("2d");
@@ -2838,7 +2804,6 @@ export function TitleSlide({ report, vp }: SlideProps) {
       vp,
       {
         right: text.offsetLeft + text.offsetWidth + 40,
-        // Room for the record's own label, with air above it.
         bottom:
           text.offsetTop +
           text.offsetHeight +
@@ -2867,7 +2832,6 @@ export function TitleSlide({ report, vp }: SlideProps) {
   }, [report, vp, show]);
 
   const point = (tower: City["record"] | null) => {
-    // Nothing can be read while the city still grows.
     if (performance.now() - (startRef.current ?? Infinity) < CITY_DONE) return;
     if (tower === pointedRef.current) return;
     pointedRef.current = tower;

@@ -67,7 +67,8 @@ function useShareCopy(report: WrappedReport): ShareCardCopy {
   const gt = useGT();
   const locale = useLocale();
   const days = report.mainModel?.ranking[0]?.days ?? 0;
-  const agents = Math.max(1, report.peakAgents);
+  const agents = report.peakAgents;
+  const busiest = Math.max(0, ...report.daily.map(({ prompts }) => prompts));
   return {
     locale,
     mainModel: gt`My main model`,
@@ -85,6 +86,7 @@ function useShareCopy(report: WrappedReport): ShareCardCopy {
     )}`,
     threads: gt`${plural({ count: report.settledThreads }, { one: "thread done", other: "threads done" })}`,
     agents: gt`${plural({ count: agents }, { one: "agent at once", other: "agents at once" })}`,
+    busiestDay: gt`${plural({ count: busiest }, { one: "prompt in one day", other: "prompts in one day" })}`,
     activeDays: gt`${plural(
       { count: report.daily.length },
       { one: "active day", other: "active days" },
@@ -102,12 +104,13 @@ export function Story({
   report,
   appearance,
   threadTitles,
+  savePng,
   onClose,
 }: {
   readonly report: WrappedReport;
   readonly appearance: CardFrame;
-  /** Titles by thread id, for the slides that show one while a pointer is on it. */
   readonly threadTitles?: Readonly<Record<string, string>> | undefined;
+  readonly savePng: (png: Blob) => Promise<boolean>;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -141,7 +144,7 @@ export function Story({
   });
   const toggle = useStableCallback(() => {
     if (at.index === last) {
-      setPaused(false);
+      setPaused(prefersReducedMotion());
       goTo(0);
     } else setPaused((value) => !value);
   });
@@ -168,9 +171,8 @@ export function Story({
       else if (event.key === "ArrowRight") step(1);
       else if (event.key === "ArrowLeft") step(-1);
       else if (event.key === " ") {
-        // A control reached with Tab keeps its own Space.
         if (document.activeElement?.closest("button, a[href], input, select, textarea")) return;
-        toggle();
+        if (!event.repeat) toggle();
       } else return;
       event.preventDefault();
       event.stopPropagation();
@@ -234,6 +236,7 @@ export function Story({
             frame={frame}
             setFrame={setFrame}
             exportPng={() => exportShareCard(report, layout, frame, shareCopy)}
+            savePng={savePng}
             onBack={() => step(-1)}
             onReplay={toggle}
             onClose={close}
@@ -250,7 +253,6 @@ export function Story({
       className="hz-root hg-root"
       lang={locale}
       onClick={(event) => {
-        // A pointer click must not leave a control focused, or the next Space presses it again.
         if (event.detail > 0 && document.activeElement instanceof HTMLButtonElement) {
           document.activeElement.blur();
         }
