@@ -1,13 +1,50 @@
-import { parseTime, tokenCount, type UsageRecord } from "./usage.ts";
+import { parseTime, tokenCount, type Tokens, type UsageRecord } from "./usage.ts";
 
-// Claude Code uses this model for local placeholders that never reached the API.
 const CLAUDE_SYNTHETIC_MODEL = "<synthetic>";
 
-/**
- * Claude Code repeats a message's `dedupeKey` for each assistant content block.
- * Subagent blocks can progress from stream-start to final usage, so callers
- * must count each key once using the maximum of each token channel.
- */
+export function claudeCostSnapshot(
+  record: Record<string, unknown>,
+  sessionId: string,
+  timestampMs: number,
+): UsageRecord[] {
+  const start = record["startTime"];
+  const models = record["modelUsage"];
+  if (
+    record["sessionId"] !== sessionId ||
+    typeof start !== "number" ||
+    !Number.isFinite(start) ||
+    !Number.isFinite(timestampMs) ||
+    timestampMs < start ||
+    new Date(start).getUTCFullYear() !== new Date(timestampMs).getUTCFullYear() ||
+    !models ||
+    typeof models !== "object"
+  )
+    return [];
+  const records: UsageRecord[] = [];
+  for (const [model, value] of Object.entries(models)) {
+    if (!value || typeof value !== "object" || model === CLAUDE_SYNTHETIC_MODEL) continue;
+    const usage = value as Record<string, unknown>;
+    const cost = usage["costUSD"];
+    if (typeof cost !== "number" || !Number.isFinite(cost) || cost <= 0) continue;
+    records.push({
+      sessionId,
+      model,
+      timestampMs,
+      totals: {
+        uncachedInputTokens: tokenCount(usage["inputTokens"]),
+        cachedInputTokens: tokenCount(usage["cacheReadInputTokens"]),
+        cacheCreationTokens: tokenCount(usage["cacheCreationInputTokens"]),
+        outputTokens: tokenCount(usage["outputTokens"]),
+        reasoningTokens: tokenCount(usage["thinkingTokens"]),
+      },
+      reportedCostUsd: cost,
+      speed: "standard",
+      dedupeKey: `claude-cost:${start}:${model}`,
+    });
+  }
+  return records;
+}
+
 function cacheCreation1h(usage: Record<string, unknown>): { cacheCreation1hTokens?: number } {
   const split = usage["cache_creation"];
   if (typeof split !== "object" || split === null) return {};
@@ -15,7 +52,7 @@ function cacheCreation1h(usage: Record<string, unknown>): { cacheCreation1hToken
   return tokens > 0 ? { cacheCreation1hTokens: tokens } : {};
 }
 
-function tokenTotals(usage: Record<string, unknown>) {
+function tokenTotals(usage: Record<string, unknown>): Tokens {
   const outputTokens = tokenCount(usage["output_tokens"]);
   const details = usage["output_tokens_details"];
   const thinking =
@@ -28,6 +65,36 @@ function tokenTotals(usage: Record<string, unknown>) {
     cacheCreationTokens: tokenCount(usage["cache_creation_input_tokens"]),
     outputTokens,
     reasoningTokens: Math.min(outputTokens, thinking),
+  };
+}
+
+const isIteration =
+  (type: string) =>
+  (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" &&
+    value !== null &&
+    (value as Record<string, unknown>)["type"] === type;
+
+function executorUsage(usage: Record<string, unknown>, iterations: readonly unknown[]) {
+  const parts = [usage];
+  if (Object.values(tokenTotals(usage)).every((tokens) => tokens === 0)) {
+    parts.push(...iterations.filter(isIteration("message")));
+  }
+  const totals = parts.map(tokenTotals);
+  const sum = (key: keyof Tokens) => totals.reduce((total, part) => total + part[key], 0);
+  const oneHour = parts.reduce(
+    (total, part) => total + (cacheCreation1h(part).cacheCreation1hTokens ?? 0),
+    0,
+  );
+  return {
+    totals: {
+      uncachedInputTokens: sum("uncachedInputTokens"),
+      cachedInputTokens: sum("cachedInputTokens"),
+      cacheCreationTokens: sum("cacheCreationTokens"),
+      outputTokens: sum("outputTokens"),
+      reasoningTokens: sum("reasoningTokens"),
+    },
+    ...(oneHour > 0 ? { cacheCreation1hTokens: oneHour } : {}),
   };
 }
 
@@ -58,27 +125,22 @@ export function parseClaudeUsage(parsed: unknown): readonly UsageRecord[] {
 
   const cost = record["costUSD"];
 
+  const iterations: readonly unknown[] = Array.isArray(usageRecord["iterations"])
+    ? usageRecord["iterations"]
+    : [];
   const executor: UsageRecord = {
     timestampMs,
     model,
     sessionId: typeof record["sessionId"] === "string" ? record["sessionId"] : "",
-    totals: tokenTotals(usageRecord),
-    ...cacheCreation1h(usageRecord),
+    ...executorUsage(usageRecord, iterations),
     reportedCostUsd: typeof cost === "number" && Number.isFinite(cost) ? cost : null,
     speed: usageRecord["speed"] === "fast" ? "fast" : "standard",
     dedupeKey,
   };
 
-  // Top-level `usage` is the executor's alone. Advisor calls run on another model at its own rates
-  // and appear only in `iterations`, so each one is its own record under that model.
   const records = [executor];
-  const iterations: readonly unknown[] = Array.isArray(usageRecord["iterations"])
-    ? usageRecord["iterations"]
-    : [];
-  for (const [index, iteration] of iterations.entries()) {
-    if (typeof iteration !== "object" || iteration === null) continue;
-    const advisor = iteration as Record<string, unknown>;
-    if (advisor["type"] !== "advisor_message") continue;
+  for (const [index, advisor] of iterations.entries()) {
+    if (!isIteration("advisor_message")(advisor)) continue;
 
     const advisorModel = typeof advisor["model"] === "string" ? advisor["model"] : "";
     if (advisorModel.length === 0 || advisorModel === CLAUDE_SYNTHETIC_MODEL) continue;

@@ -3,11 +3,17 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Worker } from "node:worker_threads";
 
-import { buildReport, type WrappedReport, YEAR_FROM } from "../report/report.ts";
+import { buildReport, type WrappedReport } from "../report/report.ts";
 import { readAntigravity } from "./antigravity.ts";
-import { collect } from "./collect.ts";
+import { collect, inYear } from "./collect.ts";
 import { parseRateTable } from "./pricing.ts";
-import { phraseOf, projectOf, type SessionPart, type SessionPrompt } from "./session.ts";
+import {
+  personText,
+  phraseOf,
+  projectOf,
+  type SessionPart,
+  type SessionPrompt,
+} from "./session.ts";
 import { NO_T3, readT3, type T3Data } from "./t3.ts";
 import type { TranscriptJob } from "./worker.ts";
 
@@ -23,7 +29,6 @@ export interface YearResult {
   readonly sources: ReadonlyArray<FoundSource>;
 }
 
-/** Transcripts below `directory`, without the ones last written before the year. */
 function findTranscripts(directory: string, pattern: RegExp) {
   let names: ReadonlyArray<string>;
   try {
@@ -35,8 +40,8 @@ function findTranscripts(directory: string, pattern: RegExp) {
     if (!pattern.test(name)) return [];
     const file = path.join(directory, name);
     try {
-      const { size, mtimeMs } = fs.statSync(file);
-      return size > 0 && mtimeMs >= YEAR_FROM ? [{ path: file, size }] : [];
+      const { size } = fs.statSync(file);
+      return size > 0 ? [{ path: file, size }] : [];
     } catch {
       return [];
     }
@@ -45,7 +50,6 @@ function findTranscripts(directory: string, pattern: RegExp) {
 
 type SizedJob = TranscriptJob & { readonly size: number };
 
-/** Biggest first, on few enough threads that the computer stays usable. */
 function readTranscripts(
   jobs: ReadonlyArray<SizedJob>,
   workerPath: string,
@@ -86,7 +90,6 @@ function readTranscripts(
   ).then(() => ({ parts, failed }));
 }
 
-/** Prompts of sessions whose files are gone, from the list the tool keeps for its arrow-up key. */
 function readPromptHistory(
   filePath: string,
   source: "claudeAgent" | "codex",
@@ -104,25 +107,25 @@ function readPromptHistory(
     try {
       const entry = JSON.parse(line) as Record<string, unknown>;
       const at = source === "codex" ? Number(entry["ts"]) * 1000 : Number(entry["timestamp"]);
-      const text = String((source === "codex" ? entry["text"] : entry["display"]) ?? "");
+      const text = personText(
+        String((source === "codex" ? entry["text"] : entry["display"]) ?? ""),
+      );
       const id = String(
         (source === "codex" ? entry["session_id"] : entry["sessionId"]) ??
           `${entry["project"]}:${Math.floor(at / 86_400_000)}`,
       );
-      if (!Number.isFinite(at) || text.length === 0 || known.has(id)) continue;
+      if (!inYear(at) || text.length === 0 || known.has(id)) continue;
       const prompts = sessions.get(id) ?? [];
       const folder = typeof entry["project"] === "string" ? entry["project"] : null;
       prompts.push({
         at,
         model: null,
-        typed: !text.startsWith("/"),
+        typed: !/^[/!]/u.test(text),
         phrase: phraseOf(text),
         project: projectOf(folder, home),
       });
       sessions.set(id, prompts);
-    } catch {
-      // A half-written last line has nothing to count.
-    }
+    } catch {}
   }
   return Array.from(sessions, ([sessionId, prompts]) => ({
     source,
@@ -158,7 +161,6 @@ export async function readYear(input: {
   const t3Home = env["T3CODE_HOME"]?.trim() || path.join(home, ".t3");
 
   const claude = findTranscripts(path.join(claudeHome, "projects"), /\.jsonl$/u).filter(
-    // T3 Code's own requests for a thread title are not the user's sessions.
     ({ path }) => !/claude-title/u.test(path),
   );
   const codex = ["sessions", "archived_sessions"].flatMap((name) =>
@@ -168,8 +170,9 @@ export async function readYear(input: {
     ...claude.map((file) => ({ ...file, source: "claudeAgent" as const })),
     ...codex.map((file) => ({ ...file, source: "codex" as const })),
   ];
+  const transcriptShare = jobs.length > 0 ? 0.85 : 0;
   const { parts, failed } = await readTranscripts(jobs, input.workerPath, (share) =>
-    input.onProgress(share * 0.9),
+    input.onProgress(share * transcriptShare),
   );
 
   const t3Profiles = path.join(t3Home, "userdata", "providers", "antigravity");
@@ -184,18 +187,26 @@ export async function readYear(input: {
       ? fs.readdirSync(t3Profiles).map((name) => path.join(t3Profiles, name, "antigravity-acp"))
       : []),
   ];
-  const antigravity = readAntigravity(antigravityRoots);
+  const antigravity = readAntigravity(antigravityRoots, (share) =>
+    input.onProgress(transcriptShare + share * (0.95 - transcriptShare)),
+  );
+  input.onProgress(0.95);
   let t3: T3Data = NO_T3;
   let t3Failed = 0;
   try {
     t3 = readT3(t3Home, rates);
   } catch {
-    // Its database can be from a version this app does not know. The other tools still count.
     t3Failed = 1;
   }
   input.onProgress(0.97);
 
-  const known = new Set([...parts.map(({ sessionId }) => sessionId), ...t3.threads.keys()]);
+  const known = new Set([
+    ...parts
+      .filter(({ prompts }) => prompts.some(({ at }) => inYear(at)))
+      .map(({ sessionId }) => sessionId),
+    ...t3.imported.map(({ sessionId }) => sessionId),
+    ...Array.from(t3.threads).flatMap(([id, { ownFrom }]) => (ownFrom === 0 ? [id] : [])),
+  ]);
   const all = [
     ...parts,
     ...antigravity.sessions,
@@ -203,17 +214,23 @@ export async function readYear(input: {
     ...readPromptHistory(path.join(claudeHome, "history.jsonl"), "claudeAgent", known, home),
     ...readPromptHistory(path.join(codexHome, "history.jsonl"), "codex", known, home),
   ];
-  const { history, extras, titles } = collect(all, t3, rates);
-  // T3 Code counts the sessions it ran, so each one is under one name.
+  const { history, extras, titles } = collect(all, t3, rates, input.timeZone);
+  const t3Threads = new Set(t3.prompts.map(({ threadId }) => threadId));
+  const isInT3 = (sessionId: string) => {
+    const known = t3.threads.get(sessionId);
+    return known?.ownFrom === 0 || t3Threads.has(known?.threadId ?? sessionId);
+  };
   const sessionsOf = (source: SessionPart["source"]) =>
     new Set(
       all
-        .filter((part) => part.source === source && part.prompts.length > 0)
+        .filter((part) => part.source === source && part.prompts.some(({ at }) => inYear(at)))
         .map(({ sessionId }) => sessionId)
-        .filter((sessionId) => t3.threads.get(sessionId)?.ownFrom !== 0),
+        .filter((sessionId) => !isInT3(sessionId)),
     ).size;
+  const report = buildReport(history, extras, input.timeZone);
+  input.onProgress(1);
   return {
-    report: buildReport(history, extras, input.timeZone),
+    report,
     titles,
     sources: [
       {
@@ -225,7 +242,7 @@ export async function readYear(input: {
       { name: "Antigravity", sessions: sessionsOf("antigravity"), failed: antigravity.failed },
       {
         name: "T3 Code",
-        sessions: new Set(t3.prompts.map(({ threadId }) => threadId)).size,
+        sessions: t3Threads.size,
         failed: t3Failed,
       },
     ].filter(({ sessions, failed: missing }) => sessions > 0 || missing > 0),

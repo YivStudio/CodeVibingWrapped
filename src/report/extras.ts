@@ -2,15 +2,13 @@ import type { Prompt, SpendItem, Task, Turn } from "./types.ts";
 
 const DAY_MS = 86_400_000;
 
-/** Everything found on the computer, each thing once. */
 export interface History {
   readonly prompts: ReadonlyArray<Prompt>;
   readonly settled: ReadonlyArray<{ readonly threadId: string }>;
   readonly turns: ReadonlyArray<Turn>;
   readonly tasks: ReadonlyArray<Task>;
   readonly spend: ReadonlyArray<SpendItem>;
-  /** USD per UTC day, as the day's first moment. */
-  readonly spendByDay: ReadonlyArray<{ readonly dayMs: number; readonly usd: number }>;
+  readonly spendByTime: ReadonlyArray<{ readonly at: number; readonly usd: number }>;
 }
 
 export type ToolKind =
@@ -23,18 +21,15 @@ export type ToolKind =
   | "agents"
   | "other";
 
-/** One thing an agent did or said. Copies of a session on disk repeat its id. */
 export interface AgentEvent {
   readonly id: string;
   readonly at: number;
   readonly tool?: ToolKind | undefined;
-  /** The program a shell command started with. */
   readonly program?: string | undefined;
   readonly shipped?: "commit" | "push" | "pullRequest" | undefined;
   readonly change?:
     | { readonly language: string; readonly added: number; readonly removed: number }
     | undefined;
-  /** The agent said "you're right". */
   readonly agreed?: true | undefined;
   readonly stopped?: true | undefined;
 }
@@ -50,10 +45,8 @@ export interface Counted {
   readonly count: number;
 }
 
-/** What the sessions tell beyond prompts and models. A part is missing when there is too little. */
 export interface Extras {
   readonly tokens: {
-    /** Read again from a cache, at a tenth of the price or less. */
     readonly cached: number;
     readonly fresh: number;
     readonly written: number;
@@ -66,14 +59,12 @@ export interface Extras {
   readonly tools: {
     readonly total: number;
     readonly kinds: ReadonlyArray<{ readonly kind: ToolKind; readonly count: number }>;
-    /** The programs agents started most, most first. */
     readonly programs: ReadonlyArray<Counted>;
   };
   readonly shipped: {
     readonly commits: number;
     readonly pushes: number;
     readonly pullRequests: number;
-    /** Days with a commit or a pull request, oldest first. */
     readonly daily: ReadonlyArray<{
       readonly day: string;
       readonly commits: number;
@@ -81,12 +72,10 @@ export interface Extras {
     }>;
   };
   readonly phrases: {
-    /** Short prompts sent more than once, most first. */
     readonly list: ReadonlyArray<Counted>;
     readonly agreed: number;
     readonly stopped: number;
   };
-  /** Prompts by folder, most first. */
   readonly projects: { readonly list: ReadonlyArray<Counted>; readonly total: number };
 }
 
@@ -118,6 +107,7 @@ const add = <K>(counts: Map<K, number>, key: K, count = 1) =>
 
 export function buildExtras(input: {
   readonly events: ReadonlyArray<AgentEvent>;
+  readonly dayOf: (at: number) => string;
   readonly tokens: Extras["tokens"];
   readonly phrases: ReadonlyArray<string>;
   readonly projects: ReadonlyArray<string>;
@@ -136,7 +126,7 @@ export function buildExtras(input: {
     if (event.program) add(programs, event.program);
     if (event.shipped) {
       shipped[event.shipped] += 1;
-      const day = new Date(event.at).toISOString().slice(0, 10);
+      const day = input.dayOf(event.at);
       const own = shippedDays.get(day) ?? { day, commits: 0, pullRequests: 0 };
       if (event.shipped === "commit") own.commits += 1;
       if (event.shipped === "pullRequest") own.pullRequests += 1;
@@ -150,10 +140,20 @@ export function buildExtras(input: {
     if (event.agreed) agreed += 1;
     if (event.stopped) stopped += 1;
   }
-  const phrases = new Map<string, number>();
-  for (const phrase of input.phrases) add(phrases, phrase);
+  const spellings = new Map<string, Map<string, number>>();
+  for (const phrase of input.phrases) {
+    const key = phrase.replaceAll("ı", "i");
+    const own = spellings.get(key) ?? new Map<string, number>();
+    spellings.set(key, own);
+    add(own, phrase);
+  }
+  const phrases = new Map(
+    Array.from(spellings.values(), (own) => [
+      ranked(own)[0]!.name,
+      Array.from(own.values()).reduce((total, count) => total + count, 0),
+    ]),
+  );
   const list = ranked(phrases).filter(({ count }) => count >= 3);
-  // Folders that differ only in case are one folder on Windows and macOS.
   const folders = new Map<string, { name: string; count: number }>();
   for (const name of input.projects) {
     const folder = folders.get(name.toLowerCase());

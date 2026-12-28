@@ -2,14 +2,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { modelOf } from "../report/models.ts";
 import { type ConversationUsage, readConversationUsage, resolveUsage } from "./antigravityUsage.ts";
 import { makeRunTracker, type SessionPart, type SessionPrompt } from "./session.ts";
 import type { UsageRecord } from "./usage.ts";
 
-/** The step an Antigravity conversation stores for what the user sent. */
 const USER_STEP = 14;
+const AGENT_STEP = 101;
 
-/** The time in a step's metadata: protobuf field 1, a timestamp of seconds and nanoseconds. */
 export function stepTime(metadata: unknown): number | null {
   if (!(metadata instanceof Uint8Array) || metadata[0] !== 0x0a) return null;
   let offset = 1;
@@ -66,25 +66,34 @@ function readConversation(filePath: string): Conversation | null {
     if (!tables.has("steps")) return null;
     const sessionId = path.basename(filePath, ".db");
     const steps = [];
+    const types = new Set<unknown>();
     for (const row of db
       .prepare("SELECT step_type AS type, metadata FROM steps ORDER BY idx")
       .iterate()) {
+      types.add(row["type"]);
       const at = stepTime(row["metadata"]);
       if (at !== null) steps.push({ at, isPrompt: row["type"] === USER_STEP });
     }
     return {
       sessionId,
       steps,
-      // A conversation with a parent was started by an agent.
       isAgent:
-        tables.has("parent_references") &&
-        db.prepare("SELECT 1 FROM parent_references LIMIT 1").get() !== undefined,
+        (types.has(AGENT_STEP) && !types.has(USER_STEP)) ||
+        (tables.has("parent_references") &&
+          db.prepare("SELECT 1 FROM parent_references LIMIT 1").get() !== undefined),
       usage: readConversationUsage(db, tables, sessionId, fs.statSync(filePath).mtimeMs),
     };
   } finally {
     db.close();
   }
 }
+
+const nameable = (answer: UsageRecord | undefined) =>
+  answer === undefined
+    ? null
+    : modelOf("antigravity", answer.model) === null
+      ? (answer.rateModel ?? answer.model)
+      : answer.model;
 
 function toSession(
   { sessionId, steps, isAgent }: Conversation,
@@ -99,7 +108,7 @@ function toSession(
       continue;
     }
     const answer = answers.find((record) => record.timestampMs >= at) ?? answers.at(-1);
-    prompts.push({ at, model: answer?.model || null, typed: true });
+    prompts.push({ at, model: nameable(answer), typed: true });
     runs.prompt(at);
   }
   return {
@@ -113,10 +122,15 @@ function toSession(
   };
 }
 
-export function readAntigravity(roots: ReadonlyArray<string>) {
+export function readAntigravity(
+  roots: ReadonlyArray<string>,
+  onProgress: (share: number) => void = () => {},
+) {
   const conversations: Conversation[] = [];
   let failed = 0;
-  for (const file of roots.filter((root) => fs.existsSync(root)).flatMap(findConversations)) {
+  const files = roots.filter((root) => fs.existsSync(root)).flatMap(findConversations);
+  for (const [index, file] of files.entries()) {
+    onProgress(index / files.length);
     try {
       const conversation = readConversation(file);
       if (conversation !== null) conversations.push(conversation);

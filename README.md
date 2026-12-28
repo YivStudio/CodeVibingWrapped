@@ -13,7 +13,7 @@ prices come from a list inside the app.
 ## Get it
 
 Download `code-vibing-wrapped-2026.exe` from the
-[latest release](https://github.com/zearkreast/codevibingwrapped/releases/latest) and open it. There
+[latest release](https://github.com/YivStudio/CodeVibingWrapped/releases/latest) and open it. There
 is nothing to install. The file is not signed, so Windows SmartScreen may ask you to confirm:
 choose **More info**, then **Run anyway**.
 
@@ -33,8 +33,12 @@ new sessions too.
 
 ## Good to know
 
-- Claude Code deletes transcripts after about a month, so older months can be missing.
-- Money is what the tokens would cost at API prices, not what you paid.
+- Each day starts at 6 AM in your time zone. The year itself uses UTC.
+- Older months can be missing if Claude Code has already removed the transcripts.
+- The cost estimate uses API prices. Your actual bill can differ. Unrecorded requests and models
+  without a known price may be missing. Claude Code's session totals fill in background models when
+  their individual requests are missing. T3 Code's subagent input uses the cached rate when the
+  cache breakdown is unavailable.
 - Lines of code come from the agents' own edits. Files written by shell commands are not counted.
 - Commits, pushes and pull requests are counted from commands that ran without an error.
 - Antigravity conversations add prompts, models, tokens and working time, but no tool or code

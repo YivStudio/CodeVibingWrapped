@@ -58,6 +58,7 @@ test("a session counts once when resumed copies of it are on disk", () => {
     ],
     NO_T3,
     rates,
+    "UTC",
   );
   assert.equal(history.prompts.length, 2);
   assert.deepEqual(
@@ -72,6 +73,28 @@ test("a session counts once when resumed copies of it are on disk", () => {
   assert.equal(extras.tokens?.fresh, 2_000_000);
 });
 
+test("independent sessions can start in the same millisecond", () => {
+  const time = "2026-03-01T10:00:00.000Z";
+  const independent = (id: string) => {
+    const part = session(id, [time]);
+    return {
+      ...part,
+      usage: part.usage.map((record) => ({ ...record, dedupeKey: id })),
+      prompts: part.prompts.map((prompt) => ({ ...prompt, messageId: id })),
+    };
+  };
+  const a = independent("a");
+  const b = independent("b");
+  const copy = { ...a, sessionId: "copy", usage: [] };
+  const imported = { ...copy, prompts: session("copy", [time]).prompts };
+  const { history } = collect([imported, a, b, copy], NO_T3, rates, "UTC");
+  assert.equal(history.prompts.length, 2);
+  assert.equal(history.turns.length, 2);
+  const report = buildReport(history, {}, "UTC");
+  assert.equal(report.prompts, 2);
+  assert.equal(report.peakAgents, 2);
+});
+
 test("the year runs from its first to its last moment", () => {
   const { history } = collect(
     [
@@ -80,6 +103,7 @@ test("the year runs from its first to its last moment", () => {
     ],
     NO_T3,
     rates,
+    "UTC",
   );
   const report = buildReport(history, {}, "Pacific/Kiritimati");
   assert.deepEqual(
@@ -97,6 +121,7 @@ test("T3 Code tells what it ran, and the file what came before", () => {
     [session("a", ["2026-03-01T10:00:00.000Z", "2026-04-01T10:00:00.000Z"])],
     t3,
     rates,
+    "UTC",
   );
   assert.deepEqual(
     history.prompts.map(({ threadId, sentAt }) => [threadId, sentAt]),
@@ -118,6 +143,7 @@ test("commands name their program and what they shipped", () => {
   assert.equal(toolKind("mcp__claude-in-chrome__navigate"), "browser");
   assert.equal(languageOf("C:\\a.b\\Main.TSX"), "TypeScript");
   assert.deepEqual(patchLines("--- a\n+++ b\n+x\n-y\n z"), { added: 1, removed: 1 });
+  assert.deepEqual(patchLines("@@ -1,2 +1 @@\n--- old comment\n-x"), { added: 0, removed: 2 });
 });
 
 test("phrases and folders go by the name a person would use", () => {

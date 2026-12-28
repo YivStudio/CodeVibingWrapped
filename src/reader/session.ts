@@ -4,45 +4,51 @@ import type { UsageRecord } from "./usage.ts";
 export type SessionSource = "claudeAgent" | "codex" | "antigravity";
 
 export interface SessionPrompt {
+  readonly messageId?: string;
   readonly at: number;
   readonly model: string | null;
-  /** False for slash commands and prompts a program sent. */
   readonly typed: boolean;
-  /** The words of a short prompt, to find the ones a person repeats. */
+  readonly byProgram?: boolean | undefined;
   readonly phrase?: string | undefined;
   readonly project?: string | undefined;
 }
 
-/** What one file on disk says about one session. A session can have several files. */
 export interface SessionPart {
   readonly source: SessionSource;
   readonly sessionId: string;
   readonly title: string | null;
   readonly prompts: ReadonlyArray<SessionPrompt>;
-  /** Stretches in which the agent worked, as start and end. */
   readonly runs: ReadonlyArray<readonly [number, number]>;
   readonly usage: ReadonlyArray<UsageRecord>;
+  readonly backgroundUsage?: ReadonlyArray<UsageRecord>;
   readonly events: ReadonlyArray<AgentEvent>;
 }
 
-/** Claude's desktop app adds reminders to what people send, and some messages are only that. */
-export const withoutReminders = (text: string) =>
-  text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gu, "").trim();
+const NOT_BY_PERSON =
+  /^(?:\[T3 Code: the agent in T3 thread |\[Historical \w+; |Delegated task finished\. |The following is the Codex agent history |I hit my usage limit while you were working, but it has reset now\.|<side-sessions-event>|<realtime_delegation>\s*<source>transcript_tail)/u;
+const HANDOFF = "Context handoff (";
+const HANDED_ON = "\nUser message:\n";
+
+export function personText(text: string): string {
+  const own = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/gu, "").trim();
+  if (own.startsWith(HANDOFF)) {
+    const from = own.lastIndexOf(HANDED_ON);
+    return from < 0 ? "" : personText(own.slice(from + HANDED_ON.length));
+  }
+  return NOT_BY_PERSON.test(own) ? "" : own;
+}
 
 const LONGEST_PHRASE = 40;
 
-/** "Devam et." and "devam et" are one phrase. */
 export function phraseOf(text: string): string | undefined {
   if (text.length > LONGEST_PHRASE || text.startsWith("/") || /[\n<>{}]|https?:/u.test(text)) {
     return undefined;
   }
-  // A Turkish "I" is not an English one.
   const lower = /[ğışçöüİ]/iu.test(text) ? text.toLocaleLowerCase("tr") : text.toLowerCase();
   const phrase = lower.replace(/\s+/gu, " ").replace(/^[\s"'“”.,!?]+|[\s"'“”.,!?]+$/gu, "");
   return phrase.length >= 2 ? phrase : undefined;
 }
 
-/** The name of the folder a session ran in. Worktrees go by the project they belong to. */
 export function projectOf(folder: string | null | undefined, home: string): string | undefined {
   if (!folder) return undefined;
   const clean = folder.replaceAll("\\", "/").replace(/\/+$/u, "");
@@ -54,10 +60,8 @@ export function projectOf(folder: string | null | undefined, home: string): stri
   return /^(?:[A-Za-z]:|)$/u.test(name) ? undefined : name;
 }
 
-/** An agent that wrote nothing for this long was waiting or had stopped. */
 const IDLE_MS = 15 * 60_000;
 
-/** Turns the times of prompts and agent output, in file order, into runs. */
 export function makeRunTracker() {
   const runs: Array<[number, number]> = [];
   let open: [number, number] | null = null;

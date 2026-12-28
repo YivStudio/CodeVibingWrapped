@@ -1,56 +1,80 @@
 import { type AgentEvent, buildExtras, type Extras, type History } from "../report/extras.ts";
 import { familyOf, modelOf } from "../report/models.ts";
-import { YEAR_FROM, YEAR_UNTIL } from "../report/report.ts";
+import { calendarOf, YEAR_FROM, YEAR_UNTIL } from "../report/report.ts";
 import type { Prompt, SpendItem, Turn } from "../report/types.ts";
 import { priceOf, type RateTable } from "./pricing.ts";
 import type { SessionPart } from "./session.ts";
 import type { T3Data } from "./t3.ts";
-import type { Tokens } from "./usage.ts";
+import type { Tokens, UsageRecord } from "./usage.ts";
 
-const DAY_MS = 86_400_000;
-const inYear = (at: number) => at >= YEAR_FROM && at < YEAR_UNTIL;
+const QUARTER_MS = 900_000;
+export const inYear = (at: number) => at >= YEAR_FROM && at < YEAR_UNTIL;
 
 interface Cost {
   readonly item: Omit<SpendItem, "usd">;
   usd: number;
 }
 
+interface Account {
+  usd: number;
+  readonly tokens: { cached: number; fresh: number; written: number };
+  readonly items: Map<string, Cost>;
+  readonly times: Map<number, number>;
+}
+
 function makeLedger() {
-  const items = new Map<string, Cost>();
-  const days = new Map<string, { readonly dayMs: number; usd: number }>();
+  const accounts = new Map<string, Account>();
   return {
-    items,
-    days,
-    add: (item: Cost["item"], tool: string, dayMs: number, usd: number) => {
+    accounts,
+    add: (item: Cost["item"], tool: string, at: number, usd: number, totals: Tokens) => {
+      const id = `${item.threadId}\n${tool}`;
+      const account = accounts.get(id) ?? {
+        usd: 0,
+        tokens: { cached: 0, fresh: 0, written: 0 },
+        items: new Map(),
+        times: new Map(),
+      };
+      accounts.set(id, account);
+      account.tokens.cached += totals.cachedInputTokens;
+      account.tokens.fresh += totals.uncachedInputTokens + totals.cacheCreationTokens;
+      account.tokens.written += totals.outputTokens;
       if (!(usd > 0)) return;
-      const key = `${item.threadId}\n${item.model?.name ?? ""}\n${tool}`;
-      const cost = items.get(key);
+      account.usd += usd;
+      const name = item.model?.name ?? "";
+      const cost = account.items.get(name);
       if (cost) cost.usd += usd;
-      else items.set(key, { item, usd });
-      const day = days.get(`${item.threadId}\n${dayMs}`);
-      if (day) day.usd += usd;
-      else days.set(`${item.threadId}\n${dayMs}`, { dayMs, usd });
+      else account.items.set(name, { item, usd });
+      const time = Math.floor(at / QUARTER_MS) * QUARTER_MS;
+      account.times.set(time, (account.times.get(time) ?? 0) + usd);
     },
   };
 }
 
-/** Both sides can know a session. The one that saw more of it counts, never the two together. */
-function larger<A extends { readonly usd: number }>(
-  a: ReadonlyMap<string, A>,
-  b: ReadonlyMap<string, A>,
-): ReadonlyArray<A> {
+const allTokens = ({ tokens }: Account) => tokens.cached + tokens.fresh + tokens.written;
+
+function larger(
+  a: ReadonlyMap<string, Account>,
+  b: ReadonlyMap<string, Account>,
+): ReadonlyArray<Account> {
   const all = new Map(a);
-  for (const [key, entry] of b) {
-    if (entry.usd > (all.get(key)?.usd ?? 0)) all.set(key, entry);
+  for (const [key, account] of b) {
+    const other = all.get(key);
+    if (
+      other === undefined ||
+      account.usd > other.usd ||
+      (account.usd === other.usd && allTokens(account) > allTokens(other))
+    ) {
+      all.set(key, account);
+    }
   }
   return Array.from(all.values());
 }
 
-/** Puts every session together, each prompt, run and request once. */
 export function collect(
   parts: ReadonlyArray<SessionPart>,
   t3: T3Data,
   rates: RateTable,
+  timeZone: string,
 ): {
   readonly history: History;
   readonly extras: Partial<Extras>;
@@ -63,29 +87,43 @@ export function collect(
   const projects = t3.prompts.flatMap(({ typed, project }) => (typed && project ? [project] : []));
   const titles: Record<string, string> = { ...t3.titles };
   const seenPrompts = new Set<string>();
+  const messageIds = new Map<string, string>();
+  const sessionKeys = new Map<string, string>();
+  const recordedModels = new Set<string>();
+  const modelKey = (id: string, model: string) =>
+    JSON.stringify([id, modelOf("claudeAgent", model)?.name ?? model]);
+  for (const part of parts) {
+    if (part.source !== "claudeAgent") continue;
+    for (const record of part.usage) recordedModels.add(modelKey(part.sessionId, record.model));
+    for (const { at, messageId } of part.prompts) {
+      if (messageId) messageIds.set(`${part.sessionId}:${at}`, messageId);
+    }
+    const request = part.usage[0]?.dedupeKey;
+    if (part.prompts.length && request) sessionKeys.set(part.sessionId, request);
+  }
   const seenUsage = new Set<string>();
-  const tokens = { cached: 0, fresh: 0, written: 0 };
-  const count = (totals: Tokens) => {
-    tokens.cached += totals.cachedInputTokens;
-    tokens.fresh += totals.uncachedInputTokens + totals.cacheCreationTokens;
-    tokens.written += totals.outputTokens;
-  };
   const onDisk = makeLedger();
   const inT3 = makeLedger();
-  const counted = new Set<string>();
 
-  // A resumed or forked session starts with a copy of the old one, which has the older file.
   const startOf = ({ prompts: sent, usage }: SessionPart) =>
     Math.min(sent[0]?.at ?? Infinity, usage[0]?.timestampMs ?? Infinity);
-  for (const part of parts.toSorted((a, b) => startOf(a) - startOf(b))) {
+  const ordered = parts.toSorted(
+    (a, b) => startOf(a) - startOf(b) || a.sessionId.localeCompare(b.sessionId),
+  );
+  for (const part of ordered) {
     const { source, sessionId } = part;
     const known = t3.threads.get(sessionId);
     const threadId = known?.threadId ?? `${source}:${sessionId}`;
     const ownFrom = known === undefined ? Infinity : (known.ownFrom ?? Infinity);
     if (part.title !== null) titles[threadId] ??= part.title;
 
-    for (const { at, model: id, typed, phrase, project } of part.prompts) {
-      const key = `${source}:${at}`;
+    const keyOf = (at: number) => {
+      if (source !== "claudeAgent") return `${source}:${sessionId}:${at}`;
+      const id = messageIds.get(`${sessionId}:${at}`);
+      return id ? `message:${id}` : `claude:${sessionKeys.get(sessionId) ?? sessionId}:${at}`;
+    };
+    for (const { at, model: id, typed, byProgram, phrase, project } of part.prompts) {
+      const key = keyOf(at);
       if (!inYear(at) || at >= ownFrom || seenPrompts.has(key)) continue;
       seenPrompts.add(key);
       prompts.push({
@@ -93,16 +131,16 @@ export function collect(
         sentAt: at,
         fromPhone: false,
         typed,
+        byProgram,
         model: modelOf(source, id),
         family: familyOf(source, id ?? ""),
       });
       if (typed && phrase) phrases.push(phrase);
       if (typed && project) projects.push(project);
     }
-    // Copies of a session hold the same runs. The one that went on has the longest last run.
     for (const [startedAt, endedAt] of part.runs) {
       if (!inYear(endedAt) || endedAt >= ownFrom) continue;
-      const key = `${source}:${startedAt}`;
+      const key = keyOf(startedAt);
       const run = runs.get(key);
       if (run === undefined) runs.set(key, { threadId, startedAt, endedAt });
       else run.endedAt = Math.max(run.endedAt, endedAt);
@@ -113,20 +151,40 @@ export function collect(
       const key = record.dedupeKey ?? `${sessionId}:${at}:${JSON.stringify(record.totals)}`;
       if (!inYear(at) || seenUsage.has(key)) continue;
       seenUsage.add(key);
-      counted.add(`${threadId}\n${source}`);
-      count(record.totals);
-      onDisk.add(
-        { threadId, model: modelOf(source, record.model) },
-        source,
-        Math.floor(at / DAY_MS) * DAY_MS,
-        priceOf(rates, record),
-      );
+      const model = modelOf(source, record.model) ?? modelOf(source, record.rateModel ?? null);
+      onDisk.add({ threadId, model }, source, at, priceOf(rates, record), record.totals);
     }
   }
-  for (const { threadId, model, driver, dayMs, usd, totals } of t3.spend) {
-    inT3.add({ threadId, model }, driver, dayMs, usd);
-    if (!counted.has(`${threadId}\n${driver}`)) count(totals);
+  const summaries = new Map<string, UsageRecord>();
+  const covered = new Set<string>();
+  for (const { backgroundUsage } of ordered) {
+    for (const record of backgroundUsage ?? []) {
+      const key = record.dedupeKey;
+      if (!key || !inYear(record.timestampMs)) continue;
+      if (recordedModels.has(modelKey(record.sessionId, record.model))) covered.add(key);
+      const previous = summaries.get(key);
+      if (!previous || previous.timestampMs < record.timestampMs) summaries.set(key, record);
+    }
   }
+  for (const [key, record] of summaries) {
+    const { sessionId, model, timestampMs, totals } = record;
+    if (covered.has(key)) continue;
+    const threadId = t3.threads.get(sessionId)?.threadId ?? `claudeAgent:${sessionId}`;
+    onDisk.add(
+      { threadId, model: modelOf("claudeAgent", model) },
+      "claudeAgent",
+      timestampMs,
+      priceOf(rates, record, true),
+      totals,
+    );
+  }
+  for (const { threadId, model, driver, at, usd, totals } of t3.spend) {
+    inT3.add({ threadId, model }, driver, at, usd, totals);
+  }
+  const accounts = larger(onDisk.accounts, inT3.accounts);
+  const sum = (kind: keyof Account["tokens"]) =>
+    accounts.reduce((total, account) => total + account.tokens[kind], 0);
+  const localOf = calendarOf(timeZone);
 
   return {
     titles,
@@ -135,9 +193,17 @@ export function collect(
       settled: t3.settled,
       turns: [...t3.turns, ...runs.values()],
       tasks: t3.tasks,
-      spend: larger(inT3.items, onDisk.items).map(({ item, usd }) => ({ ...item, usd })),
-      spendByDay: larger(inT3.days, onDisk.days),
+      spend: accounts.flatMap(({ items }) =>
+        Array.from(items.values(), ({ item, usd }) => ({ ...item, usd })),
+      ),
+      spendByTime: accounts.flatMap(({ times }) => Array.from(times, ([at, usd]) => ({ at, usd }))),
     },
-    extras: buildExtras({ events: Array.from(events.values()), tokens, phrases, projects }),
+    extras: buildExtras({
+      events: Array.from(events.values()),
+      dayOf: (at) => localOf(at).day,
+      tokens: { cached: sum("cached"), fresh: sum("fresh"), written: sum("written") },
+      phrases,
+      projects,
+    }),
   };
 }

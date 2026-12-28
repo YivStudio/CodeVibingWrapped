@@ -1,4 +1,3 @@
-/** Who made a model, or for other labs' models the tool that ran it. */
 export type WrappedFamily =
   | "claude"
   | "codex"
@@ -20,8 +19,8 @@ export interface Prompt {
   readonly threadId: string;
   readonly sentAt: number;
   readonly fromPhone: boolean;
-  /** False for slash commands and for prompts a program sent. */
   readonly typed: boolean;
+  readonly byProgram?: boolean | undefined;
   readonly family: WrappedFamily;
   readonly model: WrappedModel | null;
 }
@@ -32,7 +31,6 @@ export interface Turn {
   readonly endedAt: number;
 }
 
-/** Work one agent handed to another. */
 export interface Task {
   readonly threadId: string;
   readonly endedAt: number;

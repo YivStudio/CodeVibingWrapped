@@ -75,11 +75,9 @@ export function toolKind(name: string): ToolKind {
   return "other";
 }
 
-/** Words that set a command up and say nothing about what it runs. */
 const SETUP =
   /^(?:cd|export|set|source|echo|printf|for|if|while|do|done|then|fi|else|sleep|true|time|timeout|sudo|env|pushd|popd|mkdir|wait|exit|return|function|read|test)$/iu;
 
-/** The first program a shell command runs. */
 export function programOf(command: string): string | undefined {
   for (const part of command.slice(0, 2_000).split(/&&|\|\||[;|\n(){}]/u)) {
     const words = part.trim().split(/\s+/u);
@@ -99,7 +97,6 @@ const COMMIT = new RegExp(`${START}${GIT}commit\\b(?![^;&|\\n]*--dry-run)`, "u")
 const PUSH = new RegExp(`${START}${GIT}push\\b(?![^;&|\\n]*--dry-run)`, "u");
 const PULL_REQUEST = new RegExp(`${START}gh\\s+pr\\s+create\\b`, "u");
 
-/** One command can commit, push and open a pull request at once. */
 export function shippedBy(command: string): Array<NonNullable<AgentEvent["shipped"]>> {
   return [
     ...(COMMIT.test(command) ? (["commit"] as const) : []),
@@ -114,9 +111,11 @@ export const lineCount = (text: string) =>
 export function patchLines(patch: string): { readonly added: number; readonly removed: number } {
   let added = 0;
   let removed = 0;
-  for (const line of patch.split("\n")) {
-    if (line.startsWith("+") && !line.startsWith("+++")) added += 1;
-    else if (line.startsWith("-") && !line.startsWith("---")) removed += 1;
+  const lines = patch.split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    if (lines[index]!.startsWith("--- ") && lines[index + 1]?.startsWith("+++ ")) index += 1;
+    else if (lines[index]!.startsWith("+")) added += 1;
+    else if (lines[index]!.startsWith("-")) removed += 1;
   }
   return { added, removed };
 }
